@@ -1,0 +1,27 @@
+# Render Blueprint: Render dashboard -> New -> Blueprint -> is repo ko chuno.
+# Jin keys par "sync: false" hai, unki value Render khud poochega (wo yahan kabhi nahi likhi jaati).
+services:
+  - type: web
+    name: agent-office
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn pa.web:create_app --factory --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: APP_PIN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CLAUDE_MODEL
+        value: claude-opus-5-5
+      - key: CLAUDE_EFFORT
+        value: low
+      - key: OWNER_NAME
+        value: CEO

@@ -1,0 +1,3 @@
+# NSE trading holidays, ek line mein ek date (YYYY-MM-DD).
+# Is saal ki list NSE website (nseindia.com -> Holidays) se copy karke yahan daalo.
+# In dino market wale checks "market band" maane jayenge.
