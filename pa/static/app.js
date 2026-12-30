@@ -526,9 +526,20 @@
     var box = $('office'), el = box && box.querySelector('svg');
     if (!el) return;
     if (window.innerWidth < 700) { el.style.removeProperty('max-height'); return; }
+    var side = window.matchMedia && window.matchMedia('(min-width: 1000px) and (min-aspect-ratio: 5/4)').matches;
     var top = box.getBoundingClientRect().top + window.scrollY;
-    var room = window.innerHeight - top - 22;
-    el.style.setProperty('max-height', Math.max(380, Math.round(room)) + 'px');
+    var room = Math.max(380, Math.round(window.innerHeight - top - 22));
+    el.style.setProperty('max-height', room + 'px');
+    if (side) {   // office beside the team: the drawing takes the full height, its own width, and the team gets the rest
+      var w = Math.min(Math.round(room * SCENE_W / SCENE_H), Math.round(window.innerWidth * 0.66));
+      el.style.setProperty('width', w + 'px');
+      el.style.setProperty('height', Math.round(w * SCENE_H / SCENE_W) + 'px');
+      var team = document.querySelector('.team-side');
+      if (team) team.style.setProperty('max-height', (window.innerHeight - team.getBoundingClientRect().top - window.scrollY - 16) + 'px');
+    } else {
+      el.style.removeProperty('width'); el.style.removeProperty('height');
+      var t2 = document.querySelector('.team-side'); if (t2) t2.style.removeProperty('max-height');
+    }
   }
   window.addEventListener('resize', fitOffice);
   window.addEventListener('orientationchange', function () { setTimeout(fitOffice, 300); });

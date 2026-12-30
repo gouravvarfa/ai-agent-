@@ -1008,3 +1008,16 @@ html.meeting-open .office *, html.tab-hidden .office *, html.office-off .office 
     scroll-behavior: auto !important;
   }
 }
+
+/* Wide screens (iPad sideways, laptops): the office on the left at full height, the team beside it on the right,
+   so the whole screen is used and nothing needs scrolling. app.js fitOffice sizes the drawing. */
+@media (min-width: 1000px) and (min-aspect-ratio: 5/4) {
+  .page { max-width: none; }
+  .stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: start; }
+  .stage .office-card { margin: 0; }
+  .stage .office svg { width: auto; max-width: none; }
+  .stage .card-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .team-side { overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  .team-side .section-head { margin-top: 0; }
+  .team-side .team-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+}
