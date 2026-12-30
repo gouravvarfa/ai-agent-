@@ -1079,8 +1079,8 @@ html.photo .photo-office { -webkit-touch-callout: none; touch-action: pan-x pan-
 .campus { display: none; }
 html.photo .campus { display: block; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 html.photo .campus-day, html.photo .campus-night { position: absolute; inset: 0; background-repeat: no-repeat; }
-html.photo .campus-day { background-image: url("hq/garden-day.jpg"); }
-html.photo .campus-night { background-image: url("hq/garden-night.jpg"); opacity: 0; transition: opacity 20s linear; }
+html.photo .campus-day { background-image: url("hq/garden-day.webp"); }
+html.photo .campus-night { background-image: url("hq/garden-night.webp"); opacity: 0; transition: opacity 20s linear; }
 html.photo .campus-tree { position: absolute; width: auto; transform-origin: 50% 100%; }
 html.photo .campus-road { position: absolute; inset: 0; z-index: 3; }
 html.photo .p-car-img { position: absolute; left: 0; width: auto; will-change: transform; }
