@@ -25,7 +25,7 @@ class FakeBrain:
         return f"jawab: {text[:30]}"
 
     def extract_tasks(self, transcript):
-        return {"summary": "Scanner theek hai.", "tasks": [{"text": "Memory check karo", "agent": "Watchman", "priority": "high"}]}
+        return {"summary": "The scanner is fine.", "tasks": [{"text": "Check the memory", "agent": "Watchman", "priority": "high"}]}
 
 
 OK_SNAP = {"overall": "ok", "problems": [], "warnings": [], "server": {"ok": True, "response_seconds": 0.5},
@@ -52,13 +52,13 @@ def make_office(snapshots=None, routes=None):
     return office, prompts
 
 
-def problem_snap(text="Scanner server jawab nahi de raha (HTTP 503)"):
+def problem_snap(text="Scanner server not responding (HTTP 503)"):
     return dict(OK_SNAP, overall="problem", problems=[text])
 
 
 # ---------------------------------------------------------------- watchman + incidents
 def test_watchman_opens_and_closes_incident():
-    office, _ = make_office([problem_snap(), problem_snap("Scanner server jawab nahi de raha (timeout)"), OK_SNAP])
+    office, _ = make_office([problem_snap(), problem_snap("Scanner server not responding (timeout)"), OK_SNAP])
     office.watchman_check()
     state = office.state()
     agents = {a["id"]: a for a in state["agents"]}
@@ -73,7 +73,7 @@ def test_watchman_opens_and_closes_incident():
     agents = {a["id"]: a for a in office.state()["agents"]}
     assert agents["incident"]["status"] == "on_duty" and office.memory.open_incidents() == []
     texts = [a["text"] for a in office.memory.recent_activity()]
-    assert any("Incident #1 khola" in t for t in texts) and any("Incident #1 band" in t for t in texts)
+    assert any("Opened incident #1" in t for t in texts) and any("Closed incident #1" in t for t in texts)
 
 
 def test_watchman_does_not_flood_the_feed():
@@ -83,7 +83,8 @@ def test_watchman_does_not_flood_the_feed():
     watchman_lines = [a for a in office.memory.recent_activity() if a["agent"] == "watchman"]
     assert len(watchman_lines) == 1
     assert office.agents["watchman"].checks == 5
-    assert office.agents["watchman"].bubble.startswith("Sab theek")
+    assert office.agents["watchman"].bubble.startswith("All good")
+    assert office.agents["watchman"].short == "All good ✓"  # the office bubble stays short
 
 
 # ---------------------------------------------------------------- tester + developer
@@ -96,15 +97,17 @@ def test_tester_and_developer_report_real_results():
     office, _ = make_office(routes={"vercel.app": httpx.Response(200, text="<html>"), "api.github.com": runs()})
     office.tester_check()
     office.developer_check()
-    assert office.agents["tester"].status == "on_duty" and "Website chal rahi hai" in office.agents["tester"].bubble
+    assert office.agents["tester"].status == "on_duty" and "Website is up" in office.agents["tester"].bubble
     dev = office.agents["developer"]
-    assert dev.status == "on_duty" and "success" in dev.bubble and "29 Dec 19:26" in dev.bubble
+    assert dev.status == "on_duty" and "succeeded" in dev.bubble and "29 Dec 19:26" in dev.bubble
+    view = {a["id"]: a for a in office.state()["agents"]}
+    assert view["developer"]["short"] == "EOD run succeeded ✓" and view["tester"]["short"] == "Website OK ✓"
 
 
 def test_failed_eod_run_is_an_alert_and_rate_limit_is_not():
     office, _ = make_office(routes={"api.github.com": runs(conclusion="failure", run_id=7)})
     office.developer_check()
-    assert office.agents["developer"].status == "alert"
+    assert office.agents["developer"].status == "alert" and office.agents["developer"].short == "EOD run FAILED!"
     assert any("FAIL" in a["text"] for a in office.memory.recent_activity())
 
     office2, _ = make_office(routes={"api.github.com": httpx.Response(403)})
@@ -123,7 +126,7 @@ def test_inactive_agents_never_show_invented_work():
     office, _ = make_office()
     agents = {a["id"]: a for a in office.state()["agents"]}
     for agent_id in ("manager", "support", "content", "sales", "accounts"):
-        assert agents[agent_id]["status"] == "off" and agents[agent_id]["bubble"] == "Jald duty par"
+        assert agents[agent_id]["status"] == "off" and agents[agent_id]["bubble"] == "Joining soon"
     with pytest.raises(OfficeError):
         office.chat("support", "hello")
 
@@ -131,14 +134,30 @@ def test_inactive_agents_never_show_invented_work():
 def test_chat_uses_the_agents_own_role():
     office, prompts = make_office()
     assert office.chat("watchman", "aakhri check kab hua?").startswith("jawab:")
-    assert any("Tum \"Watchman\" ho" in p for p in prompts)
+    assert any("Your name is Kavya and you are the \"Watchman\"" in p for p in prompts)
     assert len(office.chats["watchman"]) == 2
+
+
+def test_every_agent_has_her_own_name_everywhere():
+    from pa.brain import COMPANY_CONTEXT
+    from pa.office import AGENTS, ROLE_OF
+
+    office, _ = make_office()
+    view = {a["id"]: a for a in office.state()["agents"]}
+    names = [a.person for a in AGENTS]
+    assert all(names) and len(set(names)) == len(names)
+    for a in AGENTS:
+        assert view[a.id]["person"] == a.person and a.person in COMPANY_CONTEXT
+        if a.id in ROLE_OF:   # the agents that can talk introduce themselves by name
+            assert f"Your name is {a.person}" in build_system_prompt(ROLE_OF[a.id])
+    with pytest.raises(OfficeError, match="Pooja"):
+        office.chat("support", "hello")
 
 
 def test_role_prompts_share_the_safety_rules():
     for role in ("pa", "watchman", "incident", "tester", "developer"):
         prompt = build_system_prompt(role)
-        assert "restart, deploy ya band nahi kar sakte" in prompt and "[voice]" in prompt
+        assert "can't restart, deploy or stop the scanner" in prompt and "[voice]" in prompt
 
 
 def test_team_activity_tool_is_offered_to_claude():
@@ -155,15 +174,15 @@ def test_full_meeting_flow_saves_tasks_only_after_yes():
     memory, brain = Memory(":memory:"), FakeBrain()
     m = MeetingService(brain, memory)
     brief = m.start(voice=True)
-    assert m.state.active and brain.replies[0][0].startswith("Meeting shuru. Mujhe brief")
+    assert m.state.active and brain.replies[0][0].startswith("The meeting has started. Brief me")
     m.say("memory par nazar rakho", voice=True)
     assert brain.replies[1][2] == 2  # the meeting's history is carried over
     result = m.end()
     assert result["tasks"][0]["agent"] == "Watchman" and not m.state.active
     assert memory.open_tasks() == []  # nothing saved before the CEO says yes
     assert m.confirm(True) == {"saved": 1}
-    assert [t["text"] for t in memory.open_tasks()] == ["Memory check karo"]
-    assert memory.last_meeting()["summary"] == "Scanner theek hai."
+    assert [t["text"] for t in memory.open_tasks()] == ["Check the memory"]
+    assert memory.last_meeting()["summary"] == "The scanner is fine."
     assert brief["already"] is False
 
 

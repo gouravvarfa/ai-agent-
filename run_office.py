@@ -15,7 +15,7 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    print("Agent Office chalu ho raha hai: http://127.0.0.1:8000  (band karne ke liye Ctrl+C)")
+    print("Agent Office is starting: http://127.0.0.1:8000  (press Ctrl+C to stop)")
     uvicorn.run("pa.web:create_app", factory=True, host="127.0.0.1", port=8000, log_level="warning")
     return 0
 

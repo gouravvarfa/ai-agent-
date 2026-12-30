@@ -1,4 +1,4 @@
-"""Hindi/Hinglish voice through Sarvam AI: speech-to-text and text-to-speech."""
+"""Voice through Sarvam AI: speech-to-text and text-to-speech."""
 from __future__ import annotations
 
 import base64
@@ -22,12 +22,13 @@ class SarvamVoice:
         stt_model: str = "saaras:v4",
         stt_mode: str = "translit",
         tts_model: str = "bulbul:v4-flash",
-        tts_speaker: str = "shubh_enhi_ads",
+        tts_speaker: str = "ishita_enhi_customer",
+        tts_language: str = "en-IN",   # the PA speaks English; the CEO may still speak Hindi or Hinglish
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
     ):
         self.stt_model, self.stt_mode = stt_model, stt_mode
-        self.tts_model, self.tts_speaker = tts_model, tts_speaker
+        self.tts_model, self.tts_speaker, self.tts_language = tts_model, tts_speaker, tts_language
         self._http = httpx.Client(
             timeout=timeout, transport=transport, headers={"api-subscription-key": api_key}
         )
@@ -50,7 +51,7 @@ class SarvamVoice:
                 TTS_URL,
                 json={
                     "text": chunk,
-                    "language_code": "hi-IN",
+                    "language_code": self.tts_language,
                     "model": self.tts_model,
                     "speaker": self.tts_speaker,
                     "output_audio_codec": "mp3",

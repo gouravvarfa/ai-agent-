@@ -69,7 +69,7 @@ class ScannerClient:
             else:
                 result = CallResult(True, data=resp.json(), seconds=elapsed)
         except httpx.TimeoutException:
-            result = CallResult(False, error="timeout (jawab nahi aaya)", seconds=_time.monotonic() - started)
+            result = CallResult(False, error="timeout (no response)", seconds=_time.monotonic() - started)
         except (httpx.HTTPError, ValueError) as exc:
             result = CallResult(False, error=type(exc).__name__, seconds=_time.monotonic() - started)
         self._cache[url] = (_time.monotonic(), result)
@@ -89,7 +89,7 @@ class ScannerClient:
 
     def eod(self) -> CallResult:
         if not self.eod_json_url:
-            return CallResult(False, error="EOD_JSON_URL set nahi hai")
+            return CallResult(False, error="EOD_JSON_URL is not set")
         res = self._get(self.eod_json_url)
         if res.ok and isinstance(res.data, dict):
             # keep only the freshness fields, not the whole stock list
@@ -112,9 +112,9 @@ class ScannerClient:
 
         health = self.health()
         if not health.ok or (isinstance(health.data, dict) and health.data.get("status") != "ok"):
-            problems.append(f"Scanner server jawab nahi de raha ({health.error or health.data})")
+            problems.append(f"Scanner server not responding ({health.error or health.data})")
         elif health.seconds and health.seconds > 3:
-            warnings.append(f"Server slow hai: {health.seconds:.1f}s mein jawab")
+            warnings.append(f"Server is slow: answered in {health.seconds:.1f}s")
 
         live = self.live_status()
         live_info: dict[str, Any] = {}
@@ -131,11 +131,11 @@ class ScannerClient:
             if market_open:
                 # no subscribed symbols means no ticks are expected, so silence is not a stall
                 if live_info["subscribed_symbols"] and (age is None or age > TICK_STALE_SECONDS):
-                    problems.append("Market khula hai par live data ruka hua hai (aakhri tick purana)")
+                    problems.append("Market is open but live data has stopped (last tick is old)")
                 if d.get("connection_state") != "CONNECTED":  # CONNECTED / RECONNECTING / DISCONNECTED / STOPPED
                     problems.append(f"Angel One live connection: {d.get('connection_state')}")
         elif health.ok:
-            warnings.append(f"Live status nahi mila ({live.error})")
+            warnings.append(f"Couldn't get the live status ({live.error})")
 
         mem = self.memory()
         mem_info: dict[str, Any] = {}
@@ -143,7 +143,7 @@ class ScannerClient:
             mem_info = {"memory_mb": mem.data.get("memory_mb"), "running_scans": mem.data.get("running_scans")}
             mb = mem.data.get("memory_mb")
             if isinstance(mb, (int, float)) and mb > MEMORY_WARN_MB:
-                warnings.append(f"Memory zyada hai: {mb:.0f} MB (limit 512 MB)")
+                warnings.append(f"Memory is high: {mb:.0f} MB (limit 512 MB)")
 
         jobs = self.scan_jobs()
         jobs_count = len(jobs.data) if jobs.ok and isinstance(jobs.data, list) else None
@@ -155,7 +155,7 @@ class ScannerClient:
             eod_info["data_as_of"] = as_of or None
             eod_info["fresh"] = bool(as_of) and as_of >= eod_info["expected"]
             if not eod_info["fresh"]:
-                warnings.append(f"EOD data purana hai: {as_of or 'pata nahi'} (chahiye {eod_info['expected']})")
+                warnings.append(f"EOD data is old: {as_of or 'unknown'} (expected {eod_info['expected']})")
         else:
             eod_info["error"] = eod.error
 
@@ -186,25 +186,25 @@ def _seconds_since(iso: str | None, now: datetime) -> int | None:
 
 
 def format_snapshot(s: dict) -> str:
-    """Plain Hinglish text for /status, no AI needed."""
+    """Plain text for /status, no AI needed."""
     icon = {"ok": "✅", "warning": "⚠️", "problem": "🔴"}[s["overall"]]
     lines = [f"{icon} Scanner status ({s['checked_at_ist']} IST)"]
-    lines.append("Market: " + ("khula" if s["market_open"] else "band"))
+    lines.append("Market: " + ("open" if s["market_open"] else "closed"))
     srv = s["server"]
-    lines.append("Server: " + (f"chal raha hai ({srv.get('response_seconds')}s)" if srv.get("ok") else f"BAND ({srv.get('error')})"))
+    lines.append("Server: " + (f"running ({srv.get('response_seconds')}s)" if srv.get("ok") else f"DOWN ({srv.get('error')})"))
     live = s["live"]
     if "connection_state" in live:
         age = live.get("last_tick_age_seconds")
-        age_txt = f"{age // 60} min pehle" if isinstance(age, int) and age >= 60 else (f"{age}s pehle" if age is not None else "kabhi nahi")
-        lines.append(f"Live data: {live['connection_state']}, aakhri tick {age_txt}, {live['subscribed_symbols']} symbols")
+        age_txt = f"{age // 60} min ago" if isinstance(age, int) and age >= 60 else (f"{age}s ago" if age is not None else "never")
+        lines.append(f"Live data: {live['connection_state']}, last tick {age_txt}, {live['subscribed_symbols']} symbols")
     mem = s["memory"]
     if "memory_mb" in mem:
         lines.append(f"Memory: {mem['memory_mb']} MB / 512 MB")
     if s["running_scan_jobs"] is not None:
-        lines.append(f"Chal rahe scans: {s['running_scan_jobs']}")
+        lines.append(f"Running scans: {s['running_scan_jobs']}")
     eod = s["eod"]
     if "data_as_of" in eod:
-        lines.append(f"EOD data: {eod['data_as_of']} " + ("(taaza)" if eod.get("fresh") else f"(purana, chahiye {eod['expected']})"))
+        lines.append(f"EOD data: {eod['data_as_of']} " + ("(fresh)" if eod.get("fresh") else f"(old, expected {eod['expected']})"))
     for p in s["problems"]:
         lines.append(f"🔴 {p}")
     for w in s["warnings"]:

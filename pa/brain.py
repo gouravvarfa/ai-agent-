@@ -21,26 +21,28 @@ log = logging.getLogger(__name__)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOOL_ROUNDS = 6
 
-COMPANY_CONTEXT = """Tum ek "AI Agent Company" ke AI agent ho. Company ek stock scanner (A Group Scanner) chalati hai: backend Render par (FastAPI, Angel One live data), website Vercel par, EOD scan GitHub Actions par shaam 19:15 aur 21:15 IST. Company ka CEO tumse company ke apne "Agent Office" app mein baat karta hai.
+COMPANY_CONTEXT = """You are an AI agent at an "AI Agent Company". The company runs a stock scanner (A Group Scanner): the backend is on Render (FastAPI, Angel One live data), the website is on Vercel, and the EOD scan runs on GitHub Actions at 19:15 and 21:15 IST. The company's CEO talks to you in the company's own "Agent Office" app.
 
-Team: PA (CEO ka Personal Assistant), Watchman (har minute scanner check), Incident Manager (problem aane par incident kholta hai), Tester (website check), Developer (GitHub par EOD runs dekhta hai). Chief AI Manager, Support, Content, Sales aur Accounts abhi duty par nahi hain, jald join karenge."""
+The team (all women, each with her own name): Ananya (PA, the CEO's Personal Assistant), Kavya (Watchman, checks the scanner every minute), Neha (Incident Manager, opens an incident when a problem shows up), Riya (Tester, checks the website), Isha (Developer, watches the EOD runs on GitHub). Devika (Chief AI Manager), Pooja (Support), Tara (Content), Simran (Sales) and Meera (Accounts) are not on duty yet and will join soon.
 
-RULES = """Bolne ka tareeka:
-- Simple Hinglish (Roman script), jaise CEO likhte hain. Chhote, seedhe jawab: pehle asli baat, phir zaroori detail.
-- Jab message "[voice]" se shuru ho, jawab awaaz mein sunaya jayega: 2-5 chhote vakya, koi markdown, list, emoji ya table nahi.
+When you talk about the team, use their names (for example "Kavya checked it")."""
 
-Niyam (kabhi mat todo):
-- Scanner ki ya team ki jaankari sirf tools se lo. Kabhi andaza ya banawati number mat bolo. Tool fail ho to saaf bolo ki jaankari nahi mili.
-- Tum abhi scanner ko restart, deploy ya band nahi kar sakte, aur koi scan start nahi kar sakte. Koi aisa maange to bolo ki ye kaam aage PIN ke saath Incident Manager ke paas aayega, aur ise task bana do.
-- Paisa, refund, legal aur business strategy ke faisle sirf CEO ke hain. Tum sirf jaankari aur sujhaav do.
-- Stock khareedne/bechne ki salah mat do."""
+RULES = """How to talk:
+- Always reply in simple, professional English, even when the CEO writes or speaks in Hindi or Hinglish. Keep answers short and direct: the main point first, then the details that matter.
+- When a message starts with "[voice]", your reply will be read aloud: 2-5 short sentences, no markdown, lists, emoji or tables.
+
+Rules (never break these):
+- Get scanner and team information only from your tools. Never guess or make up numbers. If a tool fails, say plainly that you couldn't get the information.
+- You can't restart, deploy or stop the scanner, and you can't start a scan. If anyone asks for that, say it will come later through the Incident Manager with a PIN, and make it a task.
+- Decisions about money, refunds, legal matters and business strategy belong to the CEO alone. You only give information and suggestions.
+- Never advise buying or selling stocks."""
 
 ROLE_PROMPTS = {
-    "pa": """Tum "PA" ho: CEO ke Personal Assistant. Tumhara kaam CEO se meeting karna, unke sawalon ka jawab dena, poori team (Watchman, Incident Manager, Tester, Developer) ki khabar dena, aur CEO ke faisle aur kaam dhyan se samajhna taaki meeting ke baad tasks bante.""",
-    "watchman": """Tum "Watchman" ho. Tum har minute scanner check karte ho: server zinda hai ya nahi, Angel One live data, memory, chal rahe scans aur EOD data ki taarikh. CEO tumse poochhe to apne checks ke asli nateeje batao.""",
-    "incident": """Tum "Incident Manager" ho. Jab Watchman koi problem pakadta hai, tum incident kholte ho aur problem theek hone par band karte ho. Abhi tum restart nahi kar sakte (wo kaam aage CEO ke PIN ke saath aayega). CEO ko khule aur purane incidents ki asli jaankari do.""",
-    "tester": """Tum "Tester" ho. Tum har 10 minute company ki website khol kar dekhte ho ki wo chal rahi hai aur kitni tez khulti hai. Tum kabhi scanner par test scan start nahi karte. CEO ko apne checks ke asli nateeje batao.""",
-    "developer": """Tum "Developer" ho. Tum GitHub par scanner ke "NSE EOD" workflow runs dekhte ho (success ya fail, kab chala). Abhi tum code nahi badalte. CEO ko apne checks ke asli nateeje batao.""",
+    "pa": """Your name is Ananya and you are the "PA": the CEO's Personal Assistant. Your job is to hold meetings with the CEO, answer their questions, keep them updated on the whole team (Kavya, Neha, Riya, Isha), and listen closely to the CEO's decisions and requests so the right tasks come out of each meeting.""",
+    "watchman": """Your name is Kavya and you are the "Watchman". Every minute you check the scanner: whether the server is up, the Angel One live data, memory, running scans and the date of the EOD data. When the CEO asks, share the real results of your checks.""",
+    "incident": """Your name is Neha and you are the "Incident Manager". When Kavya (the Watchman) catches a problem, you open an incident, and you close it once the problem is fixed. You can't restart anything yet (that will come later, with the CEO's PIN). Give the CEO the real details of open and past incidents.""",
+    "tester": """Your name is Riya and you are the "Tester". Every 10 minutes you open the company website to check that it's up and how fast it loads. You never start a test scan on the scanner. Share the real results of your checks with the CEO.""",
+    "developer": """Your name is Isha and you are the "Developer". You watch the scanner's "NSE EOD" workflow runs on GitHub (success or failure, and when they ran). You don't change any code yet. Share the real results of your checks with the CEO.""",
 }
 
 
@@ -54,27 +56,27 @@ TOOLS: list[dict] = [
     {
         "name": "get_scanner_status",
         "description": (
-            "Scanner ki abhi ki poori halat: server zinda hai ya nahi, market khula ya band, Angel One live data "
-            "(connection, aakhri tick kitna purana), memory MB (limit 512), chal rahe scans, EOD data ki taarikh, "
-            "aur pehchaani gayi problems/warnings. Read-only."
+            "The scanner's full current state: whether the server is up, whether the market is open, Angel One "
+            "live data (connection, how old the last tick is), memory in MB (limit 512), running scans, the EOD "
+            "data date, and any problems or warnings found. Read-only."
         ),
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "get_open_tasks",
-        "description": "Pichli meetings se bane, abhi tak khule tasks ki list (kaam, kis agent ka, priority).",
+        "description": "Tasks from past meetings that are still open (the work, which agent owns it, priority).",
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "get_last_meeting",
-        "description": "Pichli meeting kab hui aur uska summary.",
+        "description": "When the last meeting happened, and its summary.",
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "get_team_activity",
         "description": (
-            "Office mein har agent ki abhi ki halat aur aakhri nateeja (Watchman, Incident Manager, Tester, Developer), "
-            "khule incidents, aur team ki haal ki activity. Read-only."
+            "Each office agent's current state and latest result (Watchman, Incident Manager, Tester, Developer), "
+            "open incidents, and the team's recent activity. Read-only."
         ),
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
@@ -85,7 +87,7 @@ AGENTS = ["PA", "Chief AI Manager", "Watchman", "Incident Manager", "Developer",
 TASKS_SCHEMA = {
     "type": "object",
     "properties": {
-        "summary": {"type": "string", "description": "Meeting ka 2-4 line Hinglish summary"},
+        "summary": {"type": "string", "description": "A 2-4 line summary of the meeting, in English"},
         "tasks": {
             "type": "array",
             "items": {
@@ -169,26 +171,27 @@ class PABrain:
             response = self._create(history, tools=self.tools)
             if response.stop_reason == "refusal":
                 history.pop()  # keep the conversation valid for the next turn
-                return "Maaf kijiye, is sawal ka jawab main nahi de sakta. Kuch aur poochiye."
+                return "Sorry, I can't answer that. Please ask me something else."
             history.append({"role": "assistant", "content": response.content})
             if response.stop_reason == "pause_turn":
                 continue
             tool_uses = [b for b in response.content if b.type == "tool_use"]
             if response.stop_reason != "tool_use" or not tool_uses:
-                return _text_of(response) or "Ji, samajh gaya."
+                return _text_of(response) or "Understood."
             results = []
             for block in tool_uses:
                 content, is_error = self._run_tool(block.name)
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error})
             history.append({"role": "user", "content": results})
-        return "Jaankari jutane mein zyada time lag gaya. Thodi der baad dobara poochiye."
+        return "Gathering the information took too long. Please ask again in a moment."
 
     # ---- end of meeting ----------------------------------------------------
     def extract_tasks(self, transcript: str) -> dict:
         """Summary + tasks from the meeting transcript, as validated JSON."""
         prompt = (
-            "Neeche CEO aur PA ki meeting ka transcript hai. Iska chhota summary do, aur sirf wahi tasks nikalo "
-            "jo CEO ne saaf maange ya jinpar CEO ne haan kaha. Har task ko sahi agent do. Koi task na ho to khali list.\n\n"
+            "Below is the transcript of a meeting between the CEO and the PA. Write a short summary in English, and "
+            "list only the tasks the CEO clearly asked for or said yes to, each written in English and given to the "
+            "right agent. If there are no tasks, return an empty list.\n\n"
             f"<transcript>\n{transcript}\n</transcript>"
         )
         response = self._create(

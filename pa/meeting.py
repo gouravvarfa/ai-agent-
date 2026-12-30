@@ -11,8 +11,8 @@ from typing import Any
 from .market import now_ist
 
 BRIEF_PROMPT = (
-    "Meeting shuru. Mujhe brief do: (1) scanner abhi kaisa hai, (2) team ne kya pakda ya kaunse tasks khule hain, "
-    "(3) mujhse kaunse faisle chahiye (Haan/Na wale). Chhota rakho."
+    "The meeting has started. Brief me: (1) how the scanner is doing right now, (2) what the team caught and "
+    "which tasks are open, (3) which decisions you need from me (yes/no ones). Keep it short."
 )
 
 
@@ -47,23 +47,23 @@ class MeetingService:
     def start(self, voice: bool) -> dict:
         with self.lock:
             if self.state.active:
-                return {"text": "Meeting pehle se chal rahi hai. Boliye.", "already": True}
+                return {"text": "The meeting is already running. Go ahead.", "already": True}
             self.pending = None
             self.state = MeetingState(meeting_id=self.memory.start_meeting(),
                                       started_at=now_ist().strftime("%Y-%m-%d %H:%M:%S"))
-            self.on_event("CEO ke saath meeting shuru hui")
             try:
                 brief = self.brain.reply(self.state.history, BRIEF_PROMPT, voice=voice)
             except Exception:
                 self.state = MeetingState()  # no brief, no meeting: the CEO can simply try again
                 raise
+            self.on_event("Meeting with the CEO started")   # only once it really has
             self._line("pa", brief)
             return {"text": brief, "already": False}
 
     def say(self, text: str, voice: bool) -> str:
         with self.lock:
             if not self.state.active:
-                raise MeetingError("Abhi koi meeting nahi chal rahi. Pehle 'Meeting shuru' dabaiye.")
+                raise MeetingError("No meeting is running. Press 'Start meeting' first.")
             self._line("ceo", text)
             answer = self.brain.reply(self.state.history, text, voice=voice)
             self._line("pa", answer)
@@ -72,7 +72,7 @@ class MeetingService:
     def end(self) -> dict:
         with self.lock:
             if not self.state.active:
-                raise MeetingError("Abhi koi meeting nahi chal rahi.")
+                raise MeetingError("No meeting is running.")
             lines = [f"{'CEO' if l['speaker'] == 'ceo' else 'PA'}: {l['text']}" for l in self.state.transcript]
             result = self.brain.extract_tasks("\n".join(lines))
             summary = result.get("summary") or ""
@@ -80,7 +80,7 @@ class MeetingService:
             self.memory.end_meeting(self.state.meeting_id, summary)
             self.pending = {"meeting_id": self.state.meeting_id, "summary": summary, "tasks": tasks}
             self.state = MeetingState()
-            self.on_event(f"Meeting khatam: {len(tasks)} task bane, CEO ki haan ka intezaar", "ok")
+            self.on_event(f"Meeting ended: {_count(len(tasks), 'task')} drafted, waiting for the CEO's OK", "ok")
             return {"summary": summary, "tasks": tasks}
 
     def confirm(self, save: bool) -> dict:
@@ -90,7 +90,7 @@ class MeetingService:
                 return {"saved": 0}
             if save and pending["tasks"]:
                 self.memory.add_tasks(pending["meeting_id"], pending["tasks"])
-                self.on_event(f"{len(pending['tasks'])} naye task save hue", "ok")
+                self.on_event(f"Saved {_count(len(pending['tasks']), 'new task')}", "ok")
                 return {"saved": len(pending["tasks"])}
             return {"saved": 0}
 
@@ -101,3 +101,7 @@ class MeetingService:
 
 class MeetingError(RuntimeError):
     pass
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"

@@ -49,7 +49,7 @@ def test_everything_needs_the_pin():
     assert client.get("/api/state").status_code == 401
     assert client.post("/api/agents/pa/chat", json={"text": "hi"}).status_code == 401
     bad = client.post("/api/login", json={"pin": "1111"})
-    assert bad.status_code == 401 and "Galat PIN" in bad.json()["detail"]
+    assert bad.status_code == 401 and "Wrong PIN" in bad.json()["detail"]
     login(client)
     state = client.get("/api/state").json()
     assert {a["id"] for a in state["agents"]} >= {"pa", "watchman", "incident", "tester", "developer", "support"}
@@ -77,7 +77,7 @@ def test_chat_with_an_agent_and_an_inactive_one():
     r = client.post("/api/agents/watchman/chat", json={"text": "sab theek?"})
     assert r.status_code == 200 and r.json()["reply"].startswith("jawab:")
     off = client.post("/api/agents/sales/chat", json={"text": "hi"})
-    assert off.status_code == 400 and "duty par nahi" in off.json()["detail"]
+    assert off.status_code == 400 and "isn't on duty" in off.json()["detail"]
 
 
 def test_missing_claude_key_gives_a_clear_message():
@@ -95,21 +95,21 @@ def test_meeting_room_round_trip_with_tasks():
     client, office = make_client(voice=voice)
     login(client)
     start = client.post("/api/meeting/start", json={"voice": True}).json()
-    assert start["text"].startswith("jawab: Meeting shuru") and base64.b64decode(start["audio"]) == b"MP3"
+    assert start["text"].startswith("jawab: The meeting has started") and base64.b64decode(start["audio"]) == b"MP3"
     assert client.get("/api/state").json()["meeting"]["active"] is True
     said = client.post("/api/meeting/say", json={"text": "memory dekho", "voice": False}).json()
     assert said["reply"] == "jawab: memory dekho" and said["audio"] is None
     heard = client.post("/api/meeting/voice", files={"audio": ("speech.wav", b"RIFF" + b"\0" * 100, "audio/wav")}).json()
     assert heard["heard"] == "scanner kaisa hai" and heard["audio"]
     end = client.post("/api/meeting/end").json()
-    assert end["tasks"][0]["text"] == "Memory check karo"
+    assert end["tasks"][0]["text"] == "Check the memory"
     assert client.get("/api/state").json()["tasks"] == []
     assert client.post("/api/meeting/confirm", json={"save": True}).json() == {"saved": 1}
     tasks = client.get("/api/state").json()["tasks"]
-    assert [t["text"] for t in tasks] == ["Memory check karo"]
+    assert [t["text"] for t in tasks] == ["Check the memory"]
     assert client.post(f"/api/tasks/{tasks[0]['id']}/done").status_code == 200
     assert client.get("/api/state").json()["tasks"] == []
-    assert client.get("/api/meetings").json()[0]["summary"] == "Scanner theek hai."
+    assert client.get("/api/meetings").json()[0]["summary"] == "The scanner is fine."
 
 
 def test_voice_upload_limits():

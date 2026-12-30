@@ -58,24 +58,24 @@ def friendly_error(exc: Exception) -> tuple[int, str]:
     if isinstance(exc, (OfficeError, MeetingError)):
         return 400, str(exc)
     if isinstance(exc, VoiceError):
-        return 502, "Awaaz service (Sarvam) mein dikkat aayi. Thodi der baad try kijiye, ya likh kar baat kijiye."
+        return 502, "The voice service (Sarvam) had a problem. Try again in a moment, or type instead."
     if isinstance(exc, TypeError) and "authentication" in str(exc).lower():
-        return 503, ("Claude ki API key abhi lagi nahi hai. Laptop par .env mein, ya Render ki Environment "
-                     "settings mein ANTHROPIC_API_KEY daaliye.")
+        return 503, ("The Claude API key isn't set yet. Add ANTHROPIC_API_KEY to .env on the laptop, or to the "
+                     "Environment settings on Render.")
     if isinstance(exc, anthropic.AuthenticationError):
-        return 503, "Claude ki API key galat hai ya band ho chuki hai. Nayi key daaliye."
+        return 503, "The Claude API key is wrong or has been turned off. Please add a new key."
     if isinstance(exc, anthropic.PermissionDeniedError):
-        return 503, "Claude account mein permission ki dikkat hai. console.anthropic.com dekhiye."
+        return 503, "The Claude account has a permission problem. Please check console.anthropic.com."
     if isinstance(exc, anthropic.RateLimitError):
-        return 503, "Claude abhi busy hai. Ek minute baad try kijiye."
+        return 503, "Claude is busy right now. Please try again in a minute."
     if isinstance(exc, anthropic.APIConnectionError):
-        return 503, "Claude se connect nahi ho paya. Internet check kijiye."
+        return 503, "Couldn't connect to Claude. Please check the internet."
     if isinstance(exc, anthropic.BadRequestError) and "credit" in str(exc).lower():
-        return 503, "Claude account mein credits khatam hain. console.anthropic.com par Billing mein credits daaliye."
+        return 503, "The Claude account is out of credits. Add credits under Billing at console.anthropic.com."
     if isinstance(exc, anthropic.APIStatusError):
-        return 502, "Claude ki taraf se dikkat aayi. Thodi der baad try kijiye."
+        return 502, "Claude ran into a problem. Please try again in a moment."
     log.exception("unexpected error", exc_info=exc)
-    return 500, "Kuch gadbad ho gayi. Dobara try kijiye."
+    return 500, "Something went wrong. Please try again."
 
 
 def _call(fn, *args, **kwargs) -> Any:
@@ -108,10 +108,11 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     office = office or build_office(settings)
     if voice is None and settings.voice_enabled:
         voice = SarvamVoice(settings.sarvam_api_key, settings.sarvam_stt_model, settings.sarvam_stt_mode,
-                            settings.sarvam_tts_model, settings.sarvam_tts_speaker)
+                            settings.sarvam_tts_model, settings.sarvam_tts_speaker,
+                            tts_language=settings.sarvam_tts_language)
     auth = Auth(settings.app_pin, settings.session_secret, settings.on_render)
     if auth.misconfigured:
-        log.error("APP_PIN set nahi hai: Render par office tab tak band rahega")
+        log.error("APP_PIN is not set: the office stays locked on Render until it is")
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -139,10 +140,10 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
 
     def require(request: Request) -> None:
         if auth.misconfigured:
-            raise HTTPException(503, "APP_PIN set nahi hai. Render ki Environment settings mein APP_PIN daaliye.")
+            raise HTTPException(503, "APP_PIN is not set. Add APP_PIN in the Environment settings on Render.")
         host = request.client.host if request.client else None
         if not auth.allowed(request.cookies.get(COOKIE), host):
-            raise HTTPException(401, "Pehle PIN se login kijiye.")
+            raise HTTPException(401, "Please log in with your PIN first.")
 
     def audio_b64(text: str, wanted: bool) -> str | None:
         if not (wanted and voice and text):
@@ -181,7 +182,7 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     @app.post("/api/login")
     def login(body: PinIn, request: Request, response: Response) -> dict:
         if auth.misconfigured:
-            raise HTTPException(503, "APP_PIN set nahi hai. Render ki Environment settings mein APP_PIN daaliye.")
+            raise HTTPException(503, "APP_PIN is not set. Add APP_PIN in the Environment settings on Render.")
         if not auth.pin_required:
             return {"ok": True}
         ok, message = auth.check_pin(body.pin.strip(), request.client.host if request.client else "?")
@@ -212,8 +213,8 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     def task_done(task_id: int, request: Request) -> dict:
         require(request)
         if not office.memory.complete_task(task_id):
-            raise HTTPException(404, "Task nahi mila.")
-        office.log("pa", f"CEO ne task #{task_id} pura mark kiya", "ok")
+            raise HTTPException(404, "Task not found.")
+        office.log("pa", f"The CEO marked task #{task_id} as done", "ok")
         return {"ok": True}
 
     @app.post("/api/agents/{agent_id}/chat")
@@ -244,10 +245,10 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     def meeting_voice(request: Request, audio: UploadFile = File(...)) -> dict:
         require(request)
         if voice is None:
-            raise HTTPException(400, "Sarvam key nahi lagi, isliye server par awaaz band hai.")
+            raise HTTPException(400, "The Sarvam key isn't set, so voice is off on the server.")
         data = audio.file.read(MAX_AUDIO_BYTES + 1)
         if len(data) > MAX_AUDIO_BYTES:
-            raise HTTPException(413, f"Recording {STT_MAX_SECONDS} second se lambi hai. Chhota boliye.")
+            raise HTTPException(413, f"The recording is longer than {STT_MAX_SECONDS} seconds. Please keep it shorter.")
         heard = _call(voice.transcribe, data, "speech.wav", "audio/wav")
         if not heard:
             return {"heard": "", "reply": None, "audio": None}

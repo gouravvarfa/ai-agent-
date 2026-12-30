@@ -13,3 +13,4 @@ _archive/
 research_notes/
 reports/
 *.pdf
+.claude/

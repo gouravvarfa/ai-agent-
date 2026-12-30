@@ -1,54 +1,56 @@
-# Agent Office: AI Agent Company ka apna office
+# Agent Office: the AI Agent Company's own office
 
-Ek web app jisme aapke saare AI agents ek office mein baithe dikhte hain, live kaam karte hue. Aap kisi bhi agent se seedha baat kar sakte ho, aur Meeting Room (Google Meet jaisa) mein PA se bolkar meeting kar sakte ho. Telegram ya koi bahar ka app nahi chahiye.
+A web app that shows all your AI agents sitting in one office, working live. You can talk to any agent directly, and hold a spoken meeting with your PA in the Meeting Room, like on Google Meet. No Telegram or other outside app is needed.
 
-## Office mein kaun hai
+## Who is in the office
 
-| Agent | Abhi kya karta hai |
+| Agent | What she does now |
 |---|---|
-| **PA** | Aapse meeting aur baat karta hai, team ki khabar deta hai, meeting ke baad tasks banata hai |
-| **Watchman** | Har minute scanner check karta hai: server, Angel One live data, memory, scans, EOD data |
-| **Incident Manager** | Watchman problem pakde to incident kholta hai, theek hone par band karta hai |
-| **Tester** | Har 10 minute website khol kar dekhta hai ki chal rahi hai aur kitni tez hai |
-| **Developer** | Har 30 minute GitHub par "NSE EOD" workflow runs dekhta hai (success/fail) |
-| Chief AI Manager, Support, Content, Sales, Accounts | Desk taiyaar hai, **"Jald duty par"**. Inka kaam banne par ye ek-ek karke duty par aayenge |
+| **Ananya** (PA) | Holds your meetings, keeps you posted on the team, and turns each meeting into tasks |
+| **Kavya** (Watchman) | Checks the scanner every minute: server, Angel One live data, memory, scans and EOD data |
+| **Neha** (Incident Manager) | Opens an incident when Kavya spots a problem, and closes it once it's fixed |
+| **Riya** (Tester) | Opens the website every 10 minutes to check that it works and how fast it is |
+| **Isha** (Developer) | Checks the "NSE EOD" workflow runs on GitHub every 30 minutes (succeeded or failed) |
+| Devika (Chief AI Manager), Pooja (Support), Tara (Content), Simran (Sales), Meera (Accounts) | Their desks are ready and marked **"Joining soon"**. They come on duty one by one, once their work is built |
 
-Jo agent abhi kaam nahi karta, wo kabhi kaam karta hua nahi dikhaya jata. Office mein jo dikhta hai, wo sach hai.
+An agent that isn't working yet is never shown as working. What you see in the office is true.
 
-**Suraksha:** saare agents sirf padhte hain. Koi restart, deploy ya scan start nahi karta. Paisa, legal aur strategy ke faisle sirf CEO ke hain.
+**Safety:** every agent is read-only. None of them restarts, deploys or starts a scan. Decisions about money, legal matters and strategy belong to the CEO alone.
 
-## Laptop par chalana
+**Language:** the whole app is in English. You can type or speak in Hindi or Hinglish; the agents always answer in simple English, and the PA's voice speaks English.
+
+## Running it on the laptop
 
 ```
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python run_office.py
 ```
 
-Phir browser mein **http://127.0.0.1:8000** kholo. Agar `.env` mein `APP_PIN` nahi hai, to app sirf isi computer par khulega.
+Then open **http://127.0.0.1:8000** in the browser. If `.env` has no `APP_PIN`, the app opens only on this computer.
 
-## Render par daalna (trial)
+## Putting it on Render (trial)
 
-1. Code GitHub ke **private** repo mein hona chahiye.
-2. Render mein **New → Blueprint** dabao, ye repo chuno. Render khud `render.yaml` padh lega.
-3. Render teen values poochega. Ye sirf Render mein daalni hain, chat ya code mein nahi:
-   - `APP_PIN`: app ka PIN (kam se kam 8 number)
+1. The code must be in a **private** GitHub repo.
+2. In Render, click **New → Blueprint** and pick the repo. Render reads `render.yaml` by itself.
+3. Render asks for three values. Enter them only in Render, never in a chat or in the code:
+   - `APP_PIN`: the app's PIN (at least 8 digits)
    - `ANTHROPIC_API_KEY`: console.anthropic.com → API Keys
-   - `SARVAM_API_KEY`: dashboard.sarvam.ai (Hindi awaaz ke liye)
-4. Deploy hone par Render ek link dega (`https://agent-office-….onrender.com`). Use iPad ya phone par kholo, PIN daalo. Safari mein **Share → Add to Home Screen** karne par ye app ki tarah khulega.
+   - `SARVAM_API_KEY`: dashboard.sarvam.ai (for the PA's voice)
+4. Once it's deployed, Render gives you a link (`https://agent-office-….onrender.com`). Open it on the iPad or phone and enter the PIN. In Safari, **Share → Add to Home Screen** makes it open like an app.
 
-**⚠️ Free plan ki baatein:**
-- **Scanner ke free ghante:** Render ke ek account mein saari free services ko milakar mahine ke 750 ghante milte hain. Agar scanner bhi isi account mein free plan par hai, to trial ke liye **alag Render account** use karo. Warna ghante khatam hone par Render scanner ko bhi band kar sakta hai.
-- **So jaata hai:** 15 minute tak koi use na kare to app so jata hai. Agli baar khulne mein lagbhag 1 minute lagta hai, aur soye hue app mein agents check nahi karte.
-- **Memory mit jaati hai:** har restart ya deploy par meetings, tasks aur activity mit jaate hain. Pakke kaam ke liye paid plan aur disk chahiye.
+**⚠️ What to know about the free plan:**
+- **The scanner's free hours:** one Render account gets 750 free hours a month across all its free services together. If the scanner is on the free plan in the same account, use a **separate Render account** for this trial. Otherwise, when the hours run out, Render can stop the scanner too.
+- **It falls asleep:** after 15 minutes with nobody using it, the app sleeps. The next visit takes about a minute to open, and while it sleeps the agents don't check anything.
+- **Its memory is wiped:** every restart or deploy wipes the meetings, tasks and activity. For lasting use you need a paid plan with a disk.
 
-## Keys aur settings
+## Keys and settings
 
-Saari settings [.env.example](.env.example) mein hain. Laptop par unhe `.env` mein daalo, Render par Environment settings mein.
+All the settings are listed in [.env.example](.env.example). On the laptop they go in `.env`; on Render, in the Environment settings.
 
-- **Claude:** Render par API key zaroori hai. Laptop par `.env` mein `ANTHROPIC_API_KEY` daal sakte ho, ya `ant` CLI install ho to `ant auth login` se sign-in kar sakte ho. Ek baat dhyan rakhna: agar Claude Code kabhi bole ki uska `/login` khatam ho raha hai, to pehle `/login` kar lena. Nahi to wo bina pooche is sign-in par chal sakta hai aur uska bill console account par aayega.
-- **Model:** default Claude Opus 5.5 hai, `effort=low` ke saath taaki jawab jaldi aaye. Sasta aur tez chahiye to `CLAUDE_MODEL=claude-haiku-5-5` kar do. Jab Claude kisi sawal ka jawab dene se mana kare, to wahi sawal apne-aap doosre model par chala jata hai (server-side fallback).
-- **Awaaz:** Sarvam key ho to Meeting Room mein Sarvam ki Hindi awaaz chalti hai, aur PA aapka bolna khatam hote hi khud sun leta hai (hands-free). Key na ho to browser ki apni awaaz chalti hai.
-- **NSE chhuttiyan:** `data/nse_holidays.txt` mein NSE ki site se taarikhen daalo, taaki Watchman chhutti wale din market band maane.
+- **Claude:** on Render an API key is required. On the laptop you can put `ANTHROPIC_API_KEY` in `.env`, or sign in with `ant auth login` if the `ant` CLI is installed. One thing to watch: if Claude Code ever says its `/login` is expiring, run `/login` first. Otherwise it can switch to this sign-in without asking, and the bill goes to that Console account.
+- **Model:** the default is Claude Opus 5.5 with `effort=low`, so answers come quickly. For cheaper and faster answers, set `CLAUDE_MODEL=claude-haiku-5-5`. If Claude declines to answer a question, the same question is retried on another model automatically (server-side fallback).
+- **Voice:** with a Sarvam key, the Meeting Room uses Sarvam's voice in English (`SARVAM_TTS_LANGUAGE=en-IN`), and the PA starts listening by herself as soon as you finish speaking (hands-free). You can speak Hindi or English. Without the key, the browser's own voice is used.
+- **NSE holidays:** put the dates from the NSE website in `data/nse_holidays.txt`, so the Watchman treats those days as market holidays.
 
 ## Tests
 
@@ -56,19 +58,19 @@ Saari settings [.env.example](.env.example) mein hain. Laptop par unhe `.env` me
 .venv\Scripts\python -m pytest -q
 ```
 
-Tests mein Claude, Sarvam aur internet sab nakli hote hain, isliye inka koi kharcha nahi.
+The tests use stand-ins for Claude, Sarvam and the internet, so they cost nothing.
 
-## Folder
+## Folders
 
-| Path | Kya hai |
+| Path | What it is |
 |---|---|
-| `pa/web.py` | Web server: login, office, chat, Meeting Room ke routes |
-| `pa/office.py` | Saare agents, unki halat aur unke kaam (checks) |
-| `pa/meeting.py` | Meeting: brief, baat-cheet, summary, tasks |
-| `pa/brain.py` | Claude: har agent ka role aur read-only tools |
-| `pa/scanner.py` | Scanner ka read-only status |
-| `pa/voice.py` | Sarvam: bolna aur sunna |
-| `pa/auth.py` | PIN login, galat PIN par lock |
-| `pa/static/` | App ka UI (HTML, CSS, JS, icons) |
-| `render.yaml` | Render ka setup |
-| `_archive/telegram/` | Purana Telegram bot (git mein nahi jaata) |
+| `pa/web.py` | Web server: the routes for login, the office, chat and the Meeting Room |
+| `pa/office.py` | All the agents, their status and their work (the checks) |
+| `pa/meeting.py` | Meetings: brief, conversation, summary, tasks |
+| `pa/brain.py` | Claude: each agent's role and read-only tools |
+| `pa/scanner.py` | The scanner's read-only status |
+| `pa/voice.py` | Sarvam: speaking and listening |
+| `pa/auth.py` | PIN login, and the lock after wrong PINs |
+| `pa/static/` | The app's UI (HTML, CSS, JS, icons). The office is drawn in SVG, with material textures, floor reflections, glow and a light colour grade |
+| `render.yaml` | The Render setup |
+| `_archive/telegram/` | The old Telegram bot (not sent to git) |

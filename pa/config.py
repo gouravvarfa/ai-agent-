@@ -41,11 +41,15 @@ class Settings:
     sarvam_stt_model: str = "saaras:v4"
     sarvam_stt_mode: str = "translit"
     sarvam_tts_model: str = "bulbul:v4-flash"
-    sarvam_tts_speaker: str = "shubh_enhi_ads"
+    sarvam_tts_speaker: str = "ishita_enhi_customer"  # a female voice: the PA (Ananya) is a woman
+    sarvam_tts_language: str = "en-IN"  # the PA speaks English, like the rest of the office
     db_path: Path = ROOT / "data" / "pa.sqlite3"
     holidays_path: Path = ROOT / "data" / "nse_holidays.txt"
     http_timeout: float = 15.0
     status_cache_seconds: int = 30
+    weather_city: str = "Indore"
+    weather_lat: float = 22.72
+    weather_lon: float = 75.86
 
     @property
     def voice_enabled(self) -> bool:
@@ -54,6 +58,13 @@ class Settings:
     @property
     def ai_configured(self) -> bool:
         return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
+def _float(value: str | None, default: float) -> float:
+    try:
+        return float(value) if value else default
+    except ValueError:
+        return default
 
 
 def get_settings() -> Settings:
@@ -76,6 +87,10 @@ def get_settings() -> Settings:
         sarvam_stt_mode=env("SARVAM_STT_MODE", d.sarvam_stt_mode).strip(),
         sarvam_tts_model=env("SARVAM_TTS_MODEL", d.sarvam_tts_model).strip(),
         sarvam_tts_speaker=env("SARVAM_TTS_SPEAKER", d.sarvam_tts_speaker).strip(),
+        sarvam_tts_language=env("SARVAM_TTS_LANGUAGE", d.sarvam_tts_language).strip(),
         db_path=Path(env("PA_DB_PATH", str(d.db_path))),
         holidays_path=Path(env("NSE_HOLIDAYS_FILE", str(d.holidays_path))),
+        weather_city=env("WEATHER_CITY", d.weather_city).strip() or d.weather_city,
+        weather_lat=_float(env("WEATHER_LAT"), d.weather_lat),
+        weather_lon=_float(env("WEATHER_LON"), d.weather_lon),
     )

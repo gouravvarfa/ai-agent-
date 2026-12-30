@@ -64,10 +64,10 @@ def test_snapshot_detects_stale_ticks_and_down_server():
     routes["/api/live/status"] = dict(HEALTHY["/api/live/status"], last_tick_at="2026-12-23T10:40:00+05:30")
     s = scanner_with(routes, datetime(2026, 12, 23, 11, 0, tzinfo=IST)).snapshot()
     assert s["overall"] == "problem"
-    assert any("live data ruka" in p for p in s["problems"])
+    assert any("live data has stopped" in p for p in s["problems"])
 
     down = scanner_with({"/api/health": 503}, datetime(2026, 12, 23, 11, 0, tzinfo=IST)).snapshot()
-    assert down["overall"] == "problem" and "jawab nahi" in down["problems"][0]
+    assert down["overall"] == "problem" and "not responding" in down["problems"][0]
 
 
 def test_no_subscriptions_is_not_a_stall():
@@ -115,9 +115,9 @@ def make_brain(responses, scanner=None):
 
 
 def test_brain_runs_tool_then_answers():
-    brain, fake = make_brain([tool_resp("get_scanner_status"), text_resp("Scanner theek chal raha hai.")])
+    brain, fake = make_brain([tool_resp("get_scanner_status"), text_resp("The scanner is running fine.")])
     history = []
-    assert brain.reply(history, "status batao") == "Scanner theek chal raha hai."
+    assert brain.reply(history, "status batao") == "The scanner is running fine."
     tool_result = fake.calls[1]["messages"][2]["content"][0]
     assert tool_result["type"] == "tool_result" and json.loads(tool_result["content"]) == {"overall": "ok"}
     call = fake.calls[0]
@@ -129,15 +129,15 @@ def test_brain_runs_tool_then_answers():
 def test_brain_tool_error_is_reported_not_raised():
     def boom():
         raise RuntimeError("x")
-    brain, fake = make_brain([tool_resp("get_scanner_status"), text_resp("Jaankari nahi mili.")], NS(snapshot=boom))
-    assert brain.reply([], "status") == "Jaankari nahi mili."
+    brain, fake = make_brain([tool_resp("get_scanner_status"), text_resp("I couldn't get that information.")], NS(snapshot=boom))
+    assert brain.reply([], "status") == "I couldn't get that information."
     assert fake.calls[1]["messages"][2]["content"][0]["is_error"] is True
 
 
 def test_brain_refusal_keeps_history_valid():
     brain, _ = make_brain([text_resp("", stop="refusal")])
     history = []
-    assert "Maaf" in brain.reply(history, "kuch")
+    assert "Sorry" in brain.reply(history, "kuch")
     assert history == []
 
 
@@ -158,12 +158,12 @@ def test_sarvam_requests():
             assert 'name="mode"' in body and "translit" in body and "saaras:v4" in body
             return httpx.Response(200, json={"transcript": "namaste", "language_code": "hi-IN"})
         payload = json.loads(request.content)
-        assert payload["output_audio_codec"] == "mp3" and payload["language_code"] == "hi-IN"
+        assert payload["output_audio_codec"] == "mp3" and payload["language_code"] == "en-IN"
         return httpx.Response(200, json={"audios": [base64.b64encode(b"ID3").decode()]})
 
     v = SarvamVoice("k", transport=httpx.MockTransport(handler))
     assert v.transcribe(b"OGG") == "namaste"
-    assert v.speak("Haan ji.") == b"ID3"
+    assert v.speak("Yes, of course.") == b"ID3"
     assert seen["keys"] == ["k", "k"]
 
 

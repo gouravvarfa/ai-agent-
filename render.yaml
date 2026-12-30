@@ -1,5 +1,5 @@
-# Render Blueprint: Render dashboard -> New -> Blueprint -> is repo ko chuno.
-# Jin keys par "sync: false" hai, unki value Render khud poochega (wo yahan kabhi nahi likhi jaati).
+# Render Blueprint: Render dashboard -> New -> Blueprint -> pick this repo.
+# For the keys marked "sync: false", Render asks for the value itself (it is never written here).
 services:
   - type: web
     name: agent-office

@@ -72,10 +72,10 @@ class Auth:
             mine = self._fails.get(ip, [])
             total = sum(len(v) for v in self._fails.values())
             if len(mine) >= MAX_FAILS_PER_IP or total >= MAX_FAILS_TOTAL:
-                return False, "Bahut baar galat PIN. 15 minute baad try kijiye."
+                return False, "Too many wrong PINs. Please try again in 15 minutes."
             if self.pin and hmac.compare_digest(pin.encode(), self.pin.encode()):
                 self._fails.pop(ip, None)
                 return True, ""
             self._fails.setdefault(ip, []).append(now)
             left = MAX_FAILS_PER_IP - len(self._fails[ip])
-            return False, f"Galat PIN. {left} koshish baaki."
+            return False, f"Wrong PIN. {left} {'try' if left == 1 else 'tries'} left."
