@@ -274,7 +274,10 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 70, 22
 /* iPad, laptop and desktop: the whole office fits in one screen, no scrolling to see it (the drawing keeps its shape,
    centred on the office background). Phones keep the wide drawing that scrolls sideways. */
 @media (min-width: 700px) and (min-height: 600px) {
-  .office svg { min-width: 0; max-height: max(440px, calc(100vh - 272px)); max-height: max(440px, calc(100svh - 272px)); }
+  .office svg { min-width: 0; max-height: max(380px, calc(100vh - 262px)); max-height: max(380px, calc(100svh - 262px)); }
+  .page { padding-top: 14px; }
+  .page-head { margin-bottom: 10px; }
+  .office-card { padding: 12px 12px 10px; }
   .office { overflow-x: hidden; }
   .office-hint { display: none !important; }
 }

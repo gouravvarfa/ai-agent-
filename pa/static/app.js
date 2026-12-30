@@ -480,7 +480,7 @@
   function showApp() {
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
-    if (!S.built) { buildOffice(); renderSkeletons(); S.built = true; }
+    if (!S.built) { buildOffice(); renderSkeletons(); S.built = true; fitOffice(); }
     refresh();
     startPolling();
   }
@@ -519,6 +519,19 @@
     syncWorld();
     if (!document.hidden && S.pollTimer) refresh();
   });
+
+  // The whole office in one screen: on an iPad, a laptop or a desktop the drawing is sized to the space left below
+  // the top of the office, so nothing of it needs scrolling. Phones keep the wide drawing that scrolls sideways.
+  function fitOffice() {
+    var box = $('office'), el = box && box.querySelector('svg');
+    if (!el) return;
+    if (window.innerWidth < 700) { el.style.removeProperty('max-height'); return; }
+    var top = box.getBoundingClientRect().top + window.scrollY;
+    var room = window.innerHeight - top - 22;
+    el.style.setProperty('max-height', Math.max(380, Math.round(room)) + 'px');
+  }
+  window.addEventListener('resize', fitOffice);
+  window.addEventListener('orientationchange', function () { setTimeout(fitOffice, 300); });
 
   function tick() {
     var t = istParts(new Date(serverNow() * 1000));
