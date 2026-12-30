@@ -581,7 +581,7 @@
     if (PHOTO && P.built) {
       W.force = W.force || ((/[?&]tod=(night|dawn|day|dusk)\b/.exec(location.search) || [])[1]) || null;
       W.tod = W.force || timeOfDay(t.h, t.m);
-      photoLight(UI.dark < 0 ? 0 : UI.dark); photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();
+      if (UI.dark >= 0) photoLight(UI.dark);   // wait for the real sun times, so the page opens at the right light photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();
     }
     if (S.data) {
       var list = S.data.agents;
@@ -2140,7 +2140,13 @@
   }
   function photoLight(dark) {   // the night picture fades in slowly at dusk, but opens at the right light
     if (!P.night) return;
-    if (!P.lit) { P.night.style.setProperty('transition', 'none'); P.lit = true; setTimeout(function () { P.night.style.removeProperty('transition'); }, 100); }
+    if (!P.lit) {   // the first time: no fade at all, the page opens already at today's real light
+      P.lit = true;
+      [P.night, $('campus-night'), document.body].forEach(function (e) {
+        if (!e) return; e.style.setProperty('transition', 'none');
+        setTimeout(function () { e.style.removeProperty('transition'); }, 150);
+      });
+    }
     P.night.style.setProperty('opacity', String(dark));
     var cn = $('campus-night'); if (cn) cn.style.setProperty('opacity', String(dark));
     P.dark = dark;
