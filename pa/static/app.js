@@ -452,7 +452,29 @@
   }
 
   // ------------------------------------------------------------------ boot + login
+  // Auto update: the page knows which version it is (index.html loads app.js?v=N). Every minute it asks the
+  // server for version.json; when a newer one is live it reloads itself, but never during a meeting, an open
+  // chat or while you are typing, and never more than once for the same version.
+  var APP_VERSION = (function () {
+    var el = document.querySelector('script[src*="app.js?v="]');
+    var m = el && /[?&]v=([\w.-]+)/.exec(el.getAttribute('src'));
+    return m ? m[1] : '';
+  })();
+  function checkForUpdate() {
+    if (!APP_VERSION || !window.fetch) return;
+    fetch('/static/version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+      if (!v || !v.version || String(v.version) === APP_VERSION) return;
+      var busy = M.open || S.selected || S.summaryOpen || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+      var tried = null; try { tried = sessionStorage.getItem('ao-updated-to'); } catch (e) {}
+      if (busy || tried === String(v.version)) return;   // try again next minute; never loop on the same version
+      try { sessionStorage.setItem('ao-updated-to', String(v.version)); } catch (e) {}
+      location.reload();
+    }, function () {});
+  }
+
   function boot() {
+    setInterval(checkForUpdate, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkForUpdate(); });
     buildSprite();
     bindUI();
     api('/api/session').then(function (s) {
