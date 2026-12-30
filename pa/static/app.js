@@ -452,7 +452,7 @@
   }
 
   // ------------------------------------------------------------------ boot + login
-  // Auto update: the page knows which version it is (index.html loads app.js?v=N). Every minute it asks the
+  // Auto update: the page knows which version it is (index.html loads app.js?v=N). Every 15 seconds it asks the
   // server for version.json; when a newer one is live it reloads itself, but never during a meeting, an open
   // chat or while you are typing, and never more than once for the same version.
   var APP_VERSION = (function () {
@@ -468,12 +468,14 @@
       var tried = null; try { tried = sessionStorage.getItem('ao-updated-to'); } catch (e) {}
       if (busy || tried === String(v.version)) return;   // try again next minute; never loop on the same version
       try { sessionStorage.setItem('ao-updated-to', String(v.version)); } catch (e) {}
-      location.reload();
+      toast('Updating to the new version\u2026');
+      setTimeout(function () { location.reload(); }, 1200);
     }, function () {});
   }
 
   function boot() {
-    setInterval(checkForUpdate, 60000);
+    setInterval(checkForUpdate, 15000);
+    window.addEventListener('focus', checkForUpdate);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) checkForUpdate(); });
     buildSprite();
     bindUI();
