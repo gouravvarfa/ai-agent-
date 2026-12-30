@@ -13,8 +13,8 @@
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon-180.png">
   <title>Agent Office</title>
-  <link rel="stylesheet" href="/static/app.css?v=32">
-  <script src="/static/app.js?v=32" defer></script>
+  <link rel="stylesheet" href="/static/app.css?v=64">
+  <script src="/static/app.js?v=64" defer></script>
 </head>
 <body>
 <!-- Portrait drawings of every person, drawn once by app.js and reused everywhere. -->
@@ -57,6 +57,19 @@
     </div>
   </header>
 
+  <!-- the hidden roof-sign menu (long-press or right-click the "Agent Office" sign) and a small sheet for its lists -->
+  <div id="roof-menu" class="roof-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-act="team">Full team list</button>
+    <button type="button" role="menuitem" data-act="meetings">Past meetings</button>
+    <button type="button" role="menuitem" data-act="logout">Logout</button>
+  </div>
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head"><h3 id="sheet-title"></h3><button id="sheet-close" class="icon-btn" type="button" aria-label="Close">&times;</button></div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+  <div class="campus" aria-hidden="true"><div class="campus-day"></div><div id="campus-night" class="campus-night"></div><img id="tree-l" class="campus-tree" src="/static/hq/tree-l.webp" alt=""><img id="tree-r" class="campus-tree" src="/static/hq/tree-r.webp" alt=""><div id="campus-road" class="campus-road"></div></div>
   <main class="page">
     <div class="page-head">
       <div class="page-title">

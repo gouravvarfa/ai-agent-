@@ -1021,3 +1021,85 @@ html.meeting-open .office *, html.tab-hidden .office *, html.office-off .office 
   .team-side .section-head { margin-top: 0; }
   .team-side .team-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 }
+
+/* ---------- the photo office (stage 1 preview, ?photo=1) ---------- */
+.photo-office { background: #0b1220; }
+.p-night { opacity: 0; transition: opacity 20s linear; pointer-events: none; }
+.p-cloud { fill: #ffffff; opacity: 0.55; }
+.ui-dark .p-cloud { opacity: 0.08; }
+.p-hot { fill: transparent; cursor: pointer; outline: none; }
+.p-hot:hover, .p-hot:focus-visible { fill: rgba(255, 244, 214, 0.08); stroke: rgba(212, 175, 95, 0.7); stroke-width: 1.5; }
+.p-unit { cursor: pointer; outline: none; }
+.p-unit .p-body { filter: saturate(0.85); }
+.p-tag-bg { fill: rgba(17, 20, 28, 0.78); stroke: rgba(212, 175, 95, 0.55); stroke-width: 0.8; }
+.p-tag-txt { fill: #f8f3e6; font-size: 9px; font-weight: 600; letter-spacing: 0.1px; }
+.p-join .p-tag-txt { fill: #cbd5e1; font-weight: 500; }
+.p-dot { fill: #94a3b8; }
+.p-unit.on_duty .p-dot { fill: #22c55e; }
+.p-unit.working .p-dot { fill: #3b82f6; animation: pulse-dot 1.2s ease-in-out infinite; }
+.p-unit.warning .p-dot { fill: #f59e0b; }
+.p-unit.alert .p-dot { fill: #ef4444; animation: pulse-dot 1s ease-in-out infinite; }
+.p-unit.away .p-dot { fill: #a78bfa; }
+.p-unit:hover .p-tag-bg, .p-unit:focus-visible .p-tag-bg, .p-unit.selected .p-tag-bg { stroke: #f2c66d; stroke-width: 1.4; }
+.p-head { fill: #fef3c7; opacity: 0.5; }
+.p-tail { fill: #ef4444; opacity: 0.6; }
+.ui-dark .p-head { opacity: 1; filter: drop-shadow(0 0 4px #fde68a); }
+.ui-dark .p-tail { opacity: 1; }
+html.meeting-open .photo-office *, html.tab-hidden .photo-office * { animation-play-state: paused !important; }
+
+/* ---------- main screen: only the building (photo office). ?classic=1 keeps the old page ---------- */
+html.photo body { background: var(--photo-bg, #e8e3d9); transition: background-color 20s linear; }
+html.photo body::before { display: none; }
+html.photo .topbar, html.photo .page-head, html.photo .banners, html.photo .office-card .card-head,
+html.photo .office-hint, html.photo .team-side { display: none; }
+html.photo .page { max-width: none; margin: 0; padding: 0; }
+html.photo .stage { display: block; }
+html.photo .office-card { padding: 0; margin: 0; background: none; border: 0; box-shadow: none; border-radius: 0; }
+html.photo .office { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100svh;
+  border: 0; border-radius: 0; background: none; overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+html.photo .office svg { min-width: 0; max-width: none; max-height: none; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28); }
+html.photo .photo-office { -webkit-touch-callout: none; touch-action: pan-x pan-y pinch-zoom; }
+.p-roof { fill: transparent; cursor: context-menu; }
+/* the roof-sign menu and its sheet: only when asked for, never on the main screen */
+.roof-menu { position: fixed; z-index: 60; min-width: 190px; padding: 6px; border-radius: 12px; background: rgba(17, 20, 28, 0.94);
+  border: 1px solid rgba(212, 175, 95, 0.5); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.roof-menu[hidden], .sheet[hidden] { display: none; }
+.roof-menu button { display: block; width: 100%; text-align: left; padding: 10px 12px; border: 0; border-radius: 8px; background: none; color: #f8f3e6; font: 600 14px var(--font); cursor: pointer; }
+.roof-menu button:hover, .roof-menu button:focus-visible { background: rgba(212, 175, 95, 0.16); outline: none; }
+.sheet { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(5, 8, 14, 0.55); }
+.sheet-card { width: min(720px, 100%); max-height: min(80vh, 760px); display: flex; flex-direction: column; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--sh-4); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.sheet-body { overflow-y: auto; padding: 14px 16px 18px; overscroll-behavior: contain; }
+.sheet-body .team-grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.sheet-body .mt { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sheet-body .mt b { display: block; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.sheet-body .mt p { margin: 4px 0 0; color: var(--text-2); font-size: 13.5px; white-space: pre-wrap; }
+
+/* campus: the real garden fills the screen, the building stands on it (positions set by photoLayout in app.js) */
+.campus { display: none; }
+html.photo .campus { display: block; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+html.photo .campus-day, html.photo .campus-night { position: absolute; inset: 0; background-repeat: no-repeat; }
+html.photo .campus-day { background-image: url("hq/garden-day.jpg"); }
+html.photo .campus-night { background-image: url("hq/garden-night.jpg"); opacity: 0; transition: opacity 20s linear; }
+html.photo .campus-tree { position: absolute; width: auto; transform-origin: 50% 100%; }
+html.photo .campus-road { position: absolute; inset: 0; z-index: 3; }
+html.photo .p-car-img { position: absolute; left: 0; width: auto; will-change: transform; }
+html.photo .page { position: relative; z-index: 1; }
+html.photo .office { display: block; min-height: 0; }
+html.photo .office svg { position: fixed; border-radius: 0; box-shadow: none; z-index: 2; }
+html.photo body { background: #000; }
+html.photo .photo-office { background: transparent; }
+html.photo .office-card, html.photo .stage { background: none; }
+html.photo .campus-walk { position: fixed; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
+html.photo .p-ped { position: absolute; left: 0; width: auto; will-change: transform; filter: drop-shadow(3px 5px 3px rgba(0, 0, 0, 0.35)); }
+html.photo .p-car-img { filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.45)); }
+html.photo .p-bird { position: absolute; left: 0; overflow: visible; }
+html.photo .campus-tree.front { position: fixed; z-index: 4; pointer-events: none; }
+html:not(.photo) .campus-tree.front { display: none; }
+html.photo .campus-road.front { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+html.photo .campus-paths { position: absolute; inset: 0; z-index: 3; }
+html.photo .campus-wx { position: fixed; inset: 0; z-index: 6; pointer-events: none; overflow: hidden; }
+html.photo .wx-drop { position: absolute; top: 0; width: 1px; background: linear-gradient(rgba(220, 230, 255, 0), rgba(220, 230, 255, 0.55)); }
+html.photo .wx-veil { position: absolute; inset: 0; background: linear-gradient(rgba(120, 135, 155, 0.22), rgba(120, 135, 155, 0.08)); }
+html.photo .wx-veil.fog { background: linear-gradient(rgba(225, 230, 235, 0.45), rgba(225, 230, 235, 0.2)); }
+html.photo .wx-flash { position: absolute; inset: 0; background: #eef3ff; opacity: 0; }

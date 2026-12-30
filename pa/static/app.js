@@ -504,7 +504,8 @@
   function showApp() {
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
-    if (!S.built) { buildOffice(); renderSkeletons(); S.built = true; fitOffice(); }
+    if (PHOTO && !P.built) { buildPhoto(); renderSkeletons(); fitOffice(); }
+    else if (!PHOTO && !S.built) { buildOffice(); renderSkeletons(); S.built = true; fitOffice(); }
     refresh();
     startPolling();
   }
@@ -549,15 +550,17 @@
   function fitOffice() {
     var box = $('office'), el = box && box.querySelector('svg');
     if (!el) return;
-    if (window.innerWidth < 700) { el.style.removeProperty('max-height'); return; }
+    if (!PHOTO && window.innerWidth < 700) { el.style.removeProperty('max-height'); return; }
     var side = window.matchMedia && window.matchMedia('(min-width: 1000px) and (min-aspect-ratio: 5/4)').matches;
+    if (PHOTO) { photoLayout(el); return; }
     var top = box.getBoundingClientRect().top + window.scrollY;
     var room = Math.max(380, Math.round(window.innerHeight - top - 22));
     el.style.setProperty('max-height', room + 'px');
     if (side) {   // office beside the team: the drawing takes the full height, its own width, and the team gets the rest
-      var w = Math.min(Math.round(room * SCENE_W / SCENE_H), Math.round(window.innerWidth * 0.66));
+      var vb = el.viewBox && el.viewBox.baseVal, ar = vb && vb.width ? vb.width / vb.height : SCENE_W / SCENE_H;
+      var w = Math.min(Math.round(room * ar), Math.round(window.innerWidth * (PHOTO ? 0.74 : 0.66)));
       el.style.setProperty('width', w + 'px');
-      el.style.setProperty('height', Math.round(w * SCENE_H / SCENE_W) + 'px');
+      el.style.setProperty('height', Math.round(w / ar) + 'px');
       var team = document.querySelector('.team-side');
       if (team) team.style.setProperty('max-height', (window.innerHeight - team.getBoundingClientRect().top - window.scrollY - 16) + 'px');
     } else {
@@ -575,6 +578,11 @@
     moveClockHands(t);
     if (S.built) { setDaylight(t); worldTick(t); }
     setUiDark(t);
+    if (PHOTO && P.built) {
+      W.force = W.force || ((/[?&]tod=(night|dawn|day|dusk)\b/.exec(location.search) || [])[1]) || null;
+      W.tod = W.force || timeOfDay(t.h, t.m);
+      photoLight(UI.dark < 0 ? 0 : UI.dark); photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();
+    }
     if (S.data) {
       var list = S.data.agents;
       for (var i = 0; i < list.length; i++) { var card = S.cards[list[i].id]; if (card) setText(card.when, whenText(list[i])); }
@@ -587,8 +595,7 @@
   function render(d) {
     renderHeader(d);
     renderBanners(d);
-    ensureUnits(d.agents);
-    renderOffice(d);
+    if (PHOTO) renderPhoto(d); else { ensureUnits(d.agents); renderOffice(d); }
     renderTeam(d.agents);
     renderMeetingButton(d.meeting);
     applyWeather(d.weather);
@@ -1572,6 +1579,655 @@
     }
   }
 
+  // ------------------------------------------------------------------ the photo office (stage 1 preview: ?photo=1)
+  // A photographic day and night picture of the building (office-day.jpg / office-night.jpg, same size, same
+  // positions) with everything that moves or changes drawn on top: the agents at their real desks with their real
+  // status, the CEO, the sky and the road. Nothing here invents work: statuses come only from /api/state.
+  var PHOTO = !/[?&]classic=1\b/.test(location.search);   // the building is the main screen; ?classic=1 keeps the old page
+  document.documentElement.classList.toggle('photo', PHOTO);
+  var PW = 1585, PH = 992;
+  // where each person sits in the picture: x of the chair, y of the desk top (front-facing) or of the chair top
+  // (seen from behind), and how big a person is there
+  var P_SEATS = {
+    ceo:       { x: 385, y: 350, s: 0.6 },
+    watchman:  { x: 1127, y: 366, s: 0.5 },
+    incident:  { x: 1337, y: 366, s: 0.5 },
+    pa:        { x: 335, y: 578, s: 0.40 },
+    developer: { x: 1005, y: 566, s: 0.44, back: true, compact: true, ty: 50 },
+    tester:    { x: 1077, y: 566, s: 0.44, back: true, compact: true, ty: 68 },
+    support:   { x: 1267, y: 577, s: 0.33, back: true },
+    content:   { x: 1327, y: 577, s: 0.33, back: true },
+    sales:     { x: 1387, y: 577, s: 0.33, back: true },
+    accounts:  { x: 1447, y: 577, s: 0.33, back: true }
+  };
+  var P_MEET = { x: 775, y: 352, s: 0.42 };   // Ananya at the head of the table during a meeting
+  // the real people (hq/*.webp, cut out of green screen): H = height drawn, f = where the desk top cuts the picture
+  // (share of its height) for people facing us, top = where the chair top is for people seen from behind
+  var P_IMG = {
+    ceo:       { src: 'ceo', f: 0.47, H: 160, work: 'ceo-w' },
+    watchman:  { src: 'kavya', f: 0.47, H: 130, work: 'kavya-w' },
+    incident:  { src: 'neha', f: 0.49, H: 126, work: 'neha-w' },
+    pa:        { src: 'ananya', f: 0.64, H: 112, work: 'ana-w', wn: 3, wf: 0.8, meet: { src: 'ananya-meet', f: 0.44, H: 112 } },
+    developer: { src: 'isha', top: 0.5, H: 86 },
+    tester:    { src: 'riya', top: 0.5, H: 86 }
+  };
+  var P = { built: false, units: {} };
+
+  function buildPhoto() {
+    var root = svg('svg', { viewBox: '0 0 ' + PW + ' ' + PH, 'class': 'photo-office', role: 'group', 'aria-label': 'Agent Office: the building with every room and agent' });
+    var defs = svg('defs', null, root);
+    S.defs = defs;
+    svg('rect', { x: -60, y: -125, width: 120, height: 125 }, svg('clipPath', { id: 'p-seat' }, defs));
+    // the sky that shows in the picture: above the roof sign and at both sides of it
+    var sky = svg('clipPath', { id: 'p-sky' }, defs);
+    svg('rect', { x: 0, y: 0, width: PW, height: 46 }, sky);
+    svg('rect', { x: 0, y: 0, width: 150, height: 140 }, sky);
+    svg('rect', { x: 1436, y: 0, width: 149, height: 140 }, sky);
+    var img = svg('g', { 'class': 'p-base' }, root);
+    link(svg('image', { x: 0, y: 0, width: PW, height: PH, preserveAspectRatio: 'none', 'class': 'p-day' }, img), '/static/hq/building-day.webp');
+    P.night = svg('image', { x: 0, y: 0, width: PW, height: PH, preserveAspectRatio: 'none', 'class': 'p-night' }, img);
+    link(P.night, '/static/hq/building-night.webp');
+    P.sky = svg('g', { 'class': 'p-sky', 'aria-hidden': 'true' }, root);
+    for (var i = 0; i < 0; i++) {   // soft high clouds drifting in the strip of sky
+      var c = svg('g', { 'class': 'p-cloud drift' }, P.sky), dur = 300 + rand(i + 11) * 200;
+      c.style.setProperty('--from', '-260px'); c.style.setProperty('--to', (PW + 260) + 'px');
+      c.style.setProperty('animation-duration', dur.toFixed(0) + 's');
+      c.style.setProperty('animation-timing-function', 'steps(' + Math.round(dur * 4) + ')');
+      c.style.setProperty('animation-delay', '-' + (rand(i + 3) * dur).toFixed(0) + 's');
+      var cy = 10 + rand(i + 5) * 26;
+      svg('ellipse', { cx: 0, cy: cy, rx: 70, ry: 9 }, c);
+      svg('ellipse', { cx: 18, cy: cy - 6, rx: 34, ry: 9 }, c);
+    }
+    photoLife(root, defs);
+    P.road = svg('g', { 'class': 'p-road', 'aria-hidden': 'true' }, root);
+    P.people = svg('g', { 'class': 'p-people' }, root);
+    var dv = svg('image', { x: 662, y: 485, width: 68, height: 100, preserveAspectRatio: 'xMidYMid meet', 'class': 'p-deity' }); P.people.parentNode.insertBefore(dv, P.people);   // a clear picture of Shreenathji in the niche
+    link(dv, '/static/hq/shreenathji.webp');
+    photoStaff();
+    photoCode();
+    photoTV(null);
+    var meet = svg('rect', { x: 585, y: 165, width: 355, height: 245, 'class': 'p-hot', tabindex: 0, role: 'button', 'aria-label': 'Meeting Room: start a meeting' }, root);
+    meet.addEventListener('click', function () { if (!M.open) openMeeting(); });
+    meet.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!M.open) openMeeting(); } });
+    var roof = svg('rect', { x: 150, y: 44, width: 1286, height: 96, 'class': 'p-roof', 'aria-label': 'Agent Office sign: press and hold, or right-click, for the menu' }, root);
+    roof.addEventListener('contextmenu', function (e) { e.preventDefault(); openRoofMenu(e.clientX, e.clientY); });
+    var hold = null;
+    roof.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse') return;
+      var x = e.clientX, y = e.clientY;
+      hold = setTimeout(function () { hold = null; openRoofMenu(x, y); }, 550);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { roof.addEventListener(n, function () { if (hold) { clearTimeout(hold); hold = null; } }); });
+    $('office').appendChild(root);
+    S.root = root;
+    P.built = true;
+    P.unit('ceo', null);
+  }
+
+  P.unit = function (id, a) {
+    if (P.units[id]) return P.units[id];
+    var seat = P_SEATS[id];
+    if (!seat) return null;
+    var g = svg('g', { 'class': 'p-unit' + (a && !a.active ? ' off' : ''), tabindex: id === 'ceo' ? -1 : 0, role: id === 'ceo' ? 'img' : 'button' }, P.people);
+    var title = svg('title', null, g);
+    var body = svg('g', { 'class': 'p-body' }, g);
+    var look = LOOKS[id] || LOOKS.pa, pic = P_IMG[id];
+    if (pic) {   // a real photo of the person, cut at the desk line so the desk in the picture stays in front
+      var ch = Math.max(pic.H, pic.meet ? pic.meet.H : 0);
+      var cp = svg('clipPath', { id: 'pc-' + id }, S.defs);
+      svg('rect', { x: seat.x - ch, y: seat.y - ch * 1.2, width: ch * 2, height: pic.top != null ? ch * 2.2 : ch * 1.2 }, cp);
+      var pg = svg('g', { 'clip-path': 'url(#pc-' + id + ')' }, body);
+      var place = function (p, src) {
+        var top = p.top != null ? seat.y - p.top * p.H : seat.y - p.f * p.H;
+        var im = svg('image', { x: seat.x - p.H / 2, y: top, width: p.H, height: p.H, preserveAspectRatio: 'xMidYMin meet' }, pg);
+        link(im, '/static/hq/' + src + '.webp');
+        return im;
+      };
+      if (pic.work) {   // real working frames: typing on the laptop, then a pause to think, laptop bottom on the desk line
+        var wh = pic.f * pic.H / (pic.wf || 0.926), ww = wh * 0.95, wy = pic.wf ? seat.y - pic.f * pic.H : seat.y + 3 - wh;
+        body.seatImg = svg('image', { x: seat.x - ww / 2, y: wy, width: ww, height: wh, preserveAspectRatio: 'xMidYMax meet' }, pg);
+        link(body.seatImg, '/static/hq/' + pic.work + '1.webp');
+        (function (im, w) {
+          var think = false, next = function () {
+            think = !think && Math.random() < 0.5;
+            link(im, '/static/hq/' + w + (think ? 2 + Math.floor(Math.random() * ((pic.wn || 2) - 1)) : 1) + '.webp');
+            setTimeout(next, think ? 2500 + Math.random() * 2500 : 5000 + Math.random() * 7000);
+          };
+          setTimeout(next, 3000 + Math.random() * 6000);
+        })(body.seatImg, pic.work);
+      } else body.seatImg = place(pic, pic.src);
+      breathe(pg, seat.y);
+      if (pic.top == null && id !== 'pa' && !pic.work) {   // a small silver laptop open on the desk, its back to us
+        var lw = pic.H * 0.3, lh = pic.H * 0.17, lx = seat.x - lw / 2 + pic.H * 0.04, ly = seat.y - lh + 2;
+        var lap = svg('g', { 'class': 'p-laptop' }, body);
+        if (!document.getElementById('pLapLid')) gradient(S.defs, 'pLapLid', [[0, '#e9ecef'], [0.5, '#c9ced4'], [1, '#aab1b8']], 'd');
+        svg('rect', { x: lx, y: ly, width: lw, height: lh, rx: 1.6, fill: 'url(#pLapLid)', stroke: '#8b939b', 'stroke-width': 0.5 }, lap);
+        svg('circle', { cx: lx + lw / 2, cy: ly + lh * 0.45, r: lh * 0.09, fill: '#f8f9fa', opacity: 0.85 }, lap);
+        svg('rect', { x: lx - lw * 0.06, y: seat.y, width: lw * 1.12, height: 2.2, rx: 1, fill: '#b9c0c7' }, lap);
+      }
+      if (pic.meet) { body.meetImg = place(pic.meet, pic.meet.src); body.meetImg.setAttribute('display', 'none'); }
+    } else if (seat.back) {   // seen from behind, at a desk that faces the wall
+      var b = svg('g', { transform: 'translate(' + seat.x + ' ' + seat.y + ') scale(' + seat.s * 2.6 + ')' }, body);
+      svg('path', { d: 'M -11 4 Q -11 -6 0 -7 Q 11 -6 11 4 Z', fill: look.top || '#475569' }, b);
+      svg('ellipse', { cx: 0, cy: -13, rx: 6, ry: 7, fill: look.hair || '#1f2937' }, b);
+    } else {
+      var f = svg('g', { transform: 'translate(' + seat.x + ' ' + seat.y + ') scale(' + seat.s + ')', 'clip-path': 'url(#p-seat)' }, body);
+      drawPerson(f, look, { alive: true });
+    }
+    var tag = svg('g', { 'class': 'p-tag', transform: 'translate(' + seat.x + ' ' + (seat.y + (seat.ty || (seat.back ? 44 : 30))) + ')' }, g);
+    var bg = svg('rect', { x: -40, y: -9, width: 80, height: 18, rx: 9, 'class': 'p-tag-bg' }, tag);
+    var dot = svg('circle', { cx: -30, cy: 0, r: 3.4, 'class': 'p-dot' }, tag);
+    var txt = svg('text', { x: -23, y: 3.6, 'class': 'p-tag-txt' }, tag);
+    var u = { g: g, title: title, tag: tag, bg: bg, dot: dot, txt: txt, seat: seat, body: body };
+    if (id !== 'ceo') {
+      var open = function () { openDrawer(id); };
+      g.addEventListener('click', open);
+      g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+    }
+    P.units[id] = u;
+    return u;
+  };
+  function pTag(u, label) {
+    if (u.label === label) return;
+    u.label = label;
+    setText(u.txt, label);
+    var tw = 0;
+    try { tw = u.txt.getComputedTextLength(); } catch (e) {}
+    var w = Math.max(52, Math.min(190, (tw || label.length * 5.9) + 26));
+    u.bg.setAttribute('x', -w / 2); u.bg.setAttribute('width', w);
+    u.dot.setAttribute('cx', -w / 2 + 10); u.txt.setAttribute('x', -w / 2 + 17);
+  }
+  function pMove(u, spot) {   // Ananya walks to the meeting room and back: one smooth move, no jump
+    var dx = spot ? spot.x - u.seat.x : 0, dy = spot ? spot.y - u.seat.y : 0, key = dx + ',' + dy;
+    if (u.at === key) return;
+    var first = u.at === undefined;
+    u.at = key;
+    if (u.body.meetImg) {   // Ananya: her own sitting picture at each place, and a real walk between them
+      var to2 = 'translate(' + dx + 'px, ' + dy + 'px)', b = u.body;
+      var swap = function () {
+        u.g.style.setProperty('transform', to2);
+        b.seatImg.setAttribute('display', spot ? 'none' : 'inline');
+        b.meetImg.setAttribute('display', spot ? 'inline' : 'none');
+        u.g.style.setProperty('opacity', '1');
+      };
+      if (first || !u.g.animate || (reduceMotion && reduceMotion.matches)) { swap(); return; }
+      u.g.style.setProperty('opacity', '0');
+      pWalk(!!spot, swap);
+      return;
+    }
+    var to = 'translate(' + dx + 'px, ' + dy + 'px)';
+    if (u.g.animate && !(reduceMotion && reduceMotion.matches)) {
+      u.g.animate([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration: 1400 });
+      setTimeout(function () { u.g.style.setProperty('transform', to); }, 600);
+    } else u.g.style.setProperty('transform', to);
+  }
+
+  // small signs of life in the real building: diya flames flicker at the mandir, the wall screens glow and
+  // change softly, the ceiling lights breathe a little at night, and everyone sitting breathes gently
+  function loop(el, frames, ms) {
+    if (el.animate && !(reduceMotion && reduceMotion.matches)) el.animate(frames, { duration: ms, iterations: Infinity, easing: 'ease-in-out', delay: -rand(ms % 97) * ms });
+  }
+  function breathe(g, y) {   // a seated person shifts a little now and then: a slow lean, a small turn, back
+    var im = g.querySelector('image'); if (!im) return;
+    im.style.setProperty('transform-box', 'fill-box');
+    im.style.setProperty('transform-origin', '50% 85%');
+    var k = rand(y) < 0.5 ? 1 : -1, f = [   // only a slow, calm lean now and then: no jitter
+      { transform: 'rotate(0deg)', offset: 0 }, { transform: 'rotate(0deg)', offset: 0.35 },
+      { transform: 'rotate(' + 1.2 * k + 'deg)', offset: 0.5 }, { transform: 'rotate(' + 1.2 * k + 'deg)', offset: 0.65 },
+      { transform: 'rotate(0deg)', offset: 0.8 }, { transform: 'rotate(0deg)', offset: 1 }];
+    if (im.animate && !(reduceMotion && reduceMotion.matches)) im.animate(f, { duration: 14000 + rand(y) * 6000, iterations: Infinity, easing: 'ease-in-out', delay: -rand(y + 3) * 9000 });
+  }
+  function photoLife(root, defs) {
+    var life = svg('g', { 'class': 'p-life', 'aria-hidden': 'true', 'pointer-events': 'none' }, root);
+    radial(defs, 'pFlame', [[0, '#fff4c2', 0.95], [0.35, '#ffb347', 0.55], [1, '#ff8a00', 0]]);
+    radial(defs, 'pLamp', [[0, '#ffe2a8', 0.5], [1, '#ffe2a8', 0]]);
+    [[553, 563], [827, 563], [692, 605]].forEach(function (p, i) {   // the mandir diyas: the two lamp stands and the small diya
+      var f = svg('ellipse', { cx: p[0], cy: p[1], rx: i === 2 ? 8 : 11, ry: i === 2 ? 11 : 15, fill: 'url(#pFlame)' }, life);
+      loop(f, [{ opacity: 0.55 }, { opacity: 1, offset: 0.3 }, { opacity: 0.7, offset: 0.55 }, { opacity: 0.95, offset: 0.8 }, { opacity: 0.55 }], 900 + i * 230);
+    });
+    [].forEach(function (r, i) {   // the wall screens
+      var s = svg('rect', { x: r[0], y: r[1], width: r[2], height: r[3], fill: i < 3 ? '#5aa9ff' : '#8fb7ff', 'class': 'p-screen' }, life);
+      loop(s, [{ opacity: 0.05 }, { opacity: 0.16 }, { opacity: 0.08, offset: 0.7 }, { opacity: 0.05 }], 5200 + i * 900);
+    });
+    P.lamps = svg('g', { 'class': 'p-lamps' }, life);   // ceiling light pools, seen only after dark
+    [[580, 215], [940, 212], [1350, 215], [520, 470], [1230, 470], [1480, 470], [530, 705], [960, 705], [1300, 705]].forEach(function (p, i) {
+      var l = svg('ellipse', { cx: p[0], cy: p[1] + 30, rx: 120, ry: 40, fill: 'url(#pLamp)' }, P.lamps);
+      loop(l, [{ opacity: 0.7 }, { opacity: 1 }, { opacity: 0.7 }], 6000 + i * 700);
+    });
+  }
+
+  // the Operations TVs: the top line is the scanner's real status; below it a moving candle chart that is only a
+  // DEMO picture, marked as such, with no prices or symbols on it (real market data comes only in Stage 2)
+  function photoTV(s) {
+    if (!P.people || !document.documentElement.classList.contains('photo')) return;
+    if (!P.tv) {
+      var g = svg('g', { 'class': 'p-tv', 'pointer-events': 'none' }); P.people.parentNode.insertBefore(g, P.people);
+      P.tv = [];
+      [1034, 1152, 1270].forEach(function (x, n) {
+        svg('rect', { x: x, y: 258, width: 115, height: 66, rx: 2, fill: '#050d18', opacity: 0.95 }, g);
+        var t = svg('text', { x: x + 4, y: 266, fill: '#8fb7ff', 'font-size': 6, 'font-weight': 600, 'letter-spacing': 0.4 }, g);
+        var v = svg('text', { x: x + 111, y: 266, 'text-anchor': 'end', fill: '#e8f0ff', 'font-size': 6.5, 'font-weight': 700 }, g);
+        var u = svg('text', { x: x + 4, y: 321, fill: '#7d8ba3', 'font-size': 4.6 }, g);
+        svg('text', { x: x + 111, y: 321, 'text-anchor': 'end', fill: '#fbbf24', 'font-size': 4.6, 'font-weight': 700 }, g).textContent = 'DEMO CHART';
+        var cid = 'pTvClip' + n, cp = svg('clipPath', { id: cid }, S.defs);
+        svg('rect', { x: x + 3, y: 270, width: 109, height: 44 }, cp);
+        var ch = svg('g', { 'clip-path': 'url(#' + cid + ')' }, g);
+        for (var k = 0; k < 4; k++) svg('rect', { x: x + 3, y: 274 + k * 11, width: 109, height: 0.35, fill: '#1c2a3d' }, ch);
+        P.tv.push([t, v, u]);
+        tvChart(ch, x + 3, 271, 109, 42, n);
+      });
+    }
+    var put = function (i, a, b, c, col) { setText(P.tv[i][0], a); setText(P.tv[i][1], b); setText(P.tv[i][2], c); P.tv[i][1].setAttribute('fill', col || '#e8f0ff'); };
+    if (!s) { for (var i = 0; i < 3; i++) put(i, ['NSE MARKET', 'LIVE FEED', 'SCANNER'][i], 'No data', 'Scanner status not received', '#7d8ba3'); return; }
+    var live = s.live || {}, cs = live.connection_state, srv = s.server || {};
+    var when = s.checked_at_ist ? 'Updated ' + hhmm(s.checked_at_ist) : '';
+    put(0, 'NSE MARKET', s.market_open ? 'OPEN' : 'CLOSED', when, s.market_open ? '#4ade80' : '#fbbf24');
+    put(1, 'LIVE FEED', cs ? prettyState(cs) : 'Unknown', live.subscribed_symbols ? live.subscribed_symbols + ' symbols' : when, cs === 'CONNECTED' ? '#4ade80' : '#f87171');
+    put(2, 'SCANNER', srv.ok ? 'Online' : 'Offline', s.overall === 'ok' ? 'All normal' : s.overall === 'warning' ? 'Needs attention' : s.overall === 'problem' ? 'Problem found' : when, srv.ok ? '#4ade80' : '#f87171');
+  }
+  function tvChart(ch, x, y, w, h, n) {   // a random-walk candle chart that grows one candle at a time and scrolls
+    var cw = 6, N = Math.floor(w / cw) + 1, seed = 7 + n * 13, rnd = function () { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    var level = 0.5, list = [], i;
+    var make = function () {
+      var o = level, c = Math.min(0.95, Math.max(0.05, o + (rnd() - 0.49) * 0.09));
+      level = c; return { o: o, c: c, hi: Math.max(o, c) + rnd() * 0.05, lo: Math.min(o, c) - rnd() * 0.05 };
+    };
+    var lo = 0, hi = 1, Y = function (v) { return y + h - (v - lo) / (hi - lo) * h; };
+    var fit = function () {   // the chart scales to the candles on screen, like a real trading screen
+      lo = 9; hi = -9; for (var q = 0; q < list.length; q++) { lo = Math.min(lo, list[q].d.lo); hi = Math.max(hi, list[q].d.hi); }
+      var pad = (hi - lo) * 0.08 + 0.01; lo -= pad; hi += pad;
+      for (q = 0; q < list.length; q++) draw(list[q].el, list[q].d);
+    };
+    var draw = function (el, d) {
+      var up = d.c >= d.o, col = up ? '#22c55e' : '#ef4444';
+      el.wick.setAttribute('y1', Y(d.hi)); el.wick.setAttribute('y2', Y(d.lo)); el.wick.setAttribute('stroke', col);
+      el.body.setAttribute('y', Y(Math.max(d.o, d.c))); el.body.setAttribute('height', Math.max(0.6, Math.abs(d.c - d.o) * h)); el.body.setAttribute('fill', col);
+    };
+    var row = svg('g', {}, ch);
+    for (i = 0; i < N; i++) {
+      var d = make(), el = { wick: svg('line', { x1: x + i * cw + 2.5, x2: x + i * cw + 2.5, 'stroke-width': 0.6 }, row), body: svg('rect', { x: x + i * cw + 1, width: 3, rx: 0.3 }, row) };
+      list.push({ el: el, d: d });
+    }
+    fit();
+    var tick = 0;
+    setInterval(function () {   // the last candle wiggles; every few seconds a new one starts and the chart moves left
+      var last = list[list.length - 1];
+      last.d.c = Math.min(0.92, Math.max(0.08, last.d.c + (rnd() - 0.5) * 0.05));
+      last.d.hi = Math.max(last.d.hi, last.d.c); last.d.lo = Math.min(last.d.lo, last.d.c); level = last.d.c;
+      if (++tick % (5 + n) === 0) {
+        var first = list.shift(), nd = make();
+        list.push({ el: first.el, d: nd });
+        for (var k = 0; k < list.length; k++) {
+          list[k].el.wick.setAttribute('x1', x + k * cw + 2.5); list[k].el.wick.setAttribute('x2', x + k * cw + 2.5);
+          list[k].el.body.setAttribute('x', x + k * cw + 1);
+        }
+      }
+      fit();
+    }, 600);
+  }
+
+  // Engineering monitors: a dark code editor with a file tree, coloured code lines scrolling and a blue status bar
+  function photoCode() {
+    var cols = ['#569cd6', '#9cdcfe', '#ce9178', '#6a9955', '#dcdcaa', '#c586c0', '#4ec9b0'];
+    [[963, 545, 65, 36], [1033, 545, 63, 36]].forEach(function (m, n) {
+      var g = svg('g', { 'class': 'p-code', 'pointer-events': 'none' }); P.people.parentNode.insertBefore(g, P.people);
+      var id = 'pCodeClip' + n, cp = svg('clipPath', { id: id }, S.defs);
+      svg('rect', { x: m[0], y: m[1], width: m[2], height: m[3] }, cp);
+      svg('rect', { x: m[0], y: m[1], width: m[2], height: m[3], fill: '#1e1e1e' }, g);
+      svg('rect', { x: m[0], y: m[1], width: m[2] * 0.2, height: m[3], fill: '#252526' }, g);
+      var lines = svg('g', { 'clip-path': 'url(#' + id + ')' }, g), body = svg('g', {}, lines), i, y;
+      for (i = 0; i < 28; i++) {
+        y = m[1] + 3 + i * 2.6;
+        var ind = (i * 7 + n * 3) % 4, len = 0.25 + ((i * 37 + n * 11) % 10) / 22;
+        svg('rect', { x: m[0] + m[2] * 0.24 + ind * 2.5, y: y, width: m[2] * 0.7 * len, height: 1.1, rx: 0.5, fill: cols[(i * 3 + n) % cols.length], opacity: 0.9 }, body);
+        if (i % 3 === 0) svg('rect', { x: m[0] + 2, y: y, width: m[2] * 0.13, height: 1, fill: '#858585', opacity: 0.6 }, body);
+      }
+      svg('rect', { x: m[0], y: m[1] + m[3] - 2.4, width: m[2], height: 2.4, fill: '#007acc' }, g);
+      var cur = svg('rect', { x: m[0] + m[2] * 0.5, y: m[1] + 14, width: 0.8, height: 2, fill: '#fff' }, lines);
+      loop(cur, [{ opacity: 1 }, { opacity: 1, offset: 0.5 }, { opacity: 0, offset: 0.51 }, { opacity: 0 }], 1000);
+      body.animate([{ transform: 'translateY(0px)' }, { transform: 'translateY(-36px)' }], { duration: 24000 + n * 5000, iterations: Infinity });
+    });
+  }
+
+  // support staff, drawn from real frames: the pujari doing aarti in the mandir, a cleaner mopping the lobby,
+  // the pantry boy walking his tea round on the ground floor
+  function photoStaff() {
+    var put = function (frame, H) {
+      var g = svg('g', {}, P.people);
+      svg('ellipse', { cx: 0, cy: -2, rx: H * 0.2, ry: H * 0.035, fill: '#000', opacity: 0.28 }, g);
+      var im = svg('image', { x: -H * 0.28, y: -H, width: H * 0.56, height: H, preserveAspectRatio: 'xMidYMax meet' }, g);
+      link(im, '/static/hq/' + frame + '.webp'); return { g: g, im: im };
+    };
+    var cycle = function (o, frames, ms) {   // swap the picture frames while the person moves
+      var n = 0; return setInterval(function () { n = (n + 1) % frames.length; link(o.im, '/static/hq/' + frames[n] + '.webp'); }, ms);
+    };
+    // pujari: stands before the deity, raising and lowering the aarti thali, its flame glowing
+    var pj = put('aarti1', 124);
+    pj.g.setAttribute('transform', 'translate(748 636) scale(-1 1)');   // faces the deity
+    // slow aarti: the thali circles before the deity (one round in 5 s), the frame follows high and low
+    var fl = svg('ellipse', { cx: 0, cy: 0, rx: 9, ry: 13, fill: 'url(#pFlame)' }, pj.g), up = true;
+    var ring = [], k;
+    for (k = 0; k <= 16; k++) { var t = k / 16 * Math.PI * 2; ring.push({ transform: 'translate(' + (32 + Math.cos(t) * 5) + 'px, ' + (-92 - Math.sin(t) * 15) + 'px)' }); }
+    loop(fl, ring, 5000);
+    fl.animate([{ opacity: 0.6 }, { opacity: 1, offset: 0.4 }, { opacity: 0.6 }], { duration: 650, iterations: Infinity });
+    setInterval(function () { up = !up; link(pj.im, '/static/hq/' + (up ? 'aarti1' : 'aarti2') + '.webp'); }, 2500);
+    pj.im.style.setProperty('transform-box', 'fill-box'); pj.im.style.setProperty('transform-origin', '50% 100%');
+    loop(pj.im, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(1deg)' }, { transform: 'rotate(0deg)' }, { transform: 'rotate(-0.6deg)' }, { transform: 'rotate(0deg)' }], 5000);
+    // cafeteria: colleagues on a tea break at the tables, chatting and shifting now and then
+    [['cafe2', 205, 846, 104, 1.44], ['cafe1', 338, 846, 100, 0.95]].forEach(function (c) {
+      var g = svg('g', { transform: 'translate(' + c[1] + ' ' + c[2] + ')' }, P.people);
+      svg('ellipse', { cx: 0, cy: -2, rx: c[3] * c[4] * 0.42, ry: c[3] * 0.04, fill: '#000', opacity: 0.22 }, g);
+      var im = svg('image', { x: -c[3] * c[4] / 2, y: -c[3], width: c[3] * c[4], height: c[3], preserveAspectRatio: 'xMidYMax meet' }, g);
+      link(im, '/static/hq/' + c[0] + '.webp'); breathe(g, c[1] + 400);
+    });
+    // cleaner: mops with real push and pull strokes, inching across the lobby and back
+    var cl = put('mop1', 118);
+    cycle(cl, ['mop1', 'mop2'], 650);
+    cl.g.animate([{ transform: 'translate(600px, 846px)' }, { transform: 'translate(790px, 846px)', offset: 0.49 },
+      { transform: 'translate(790px, 846px) scaleX(-1)', offset: 0.5 }, { transform: 'translate(600px, 846px) scaleX(-1)', offset: 0.99 },
+      { transform: 'translate(600px, 846px)' }], { duration: 60000, iterations: Infinity });
+    // chai: walks with a four-step cycle, cafeteria to pantry, rests, and walks back
+    var cw = put('chai1', 120), steps = null;
+    cw.g.style.setProperty('transform', 'translate(560px, 846px)');
+    var walk = function (from, to, then) {
+      var back = to < from, f = back ? ' scaleX(-1)' : '';
+      steps = cycle(cw, ['chai1', 'chai2', 'chai3', 'chai4'], 340);
+      cw.g.animate([{ transform: 'translate(' + from + 'px, 846px)' + f }, { transform: 'translate(' + to + 'px, 846px)' + f }],
+        { duration: Math.abs(to - from) * 40, fill: 'forwards' }).onfinish = function () {
+        clearInterval(steps); link(cw.im, '/static/hq/chai1.webp'); setTimeout(then, 9000);
+      };
+    };
+    var round = function () { walk(560, 1150, function () { walk(1150, 560, round); }); };
+    setTimeout(round, 4000);
+  }
+
+  // Ananya's walk: four real steps cycled while she crosses her floor, then the meeting-room floor
+  var P_WALK = [   // feet line, from x to x, on each floor of the picture
+    { y: 642, from: 300, to: 505 },
+    { y: 406, from: 600, to: 770 }
+  ];
+  function pWalk(toMeet, done) {
+    var legs = toMeet ? P_WALK : [{ y: 406, from: 770, to: 600 }, { y: 642, from: 505, to: 300 }];
+    var H = 108, w = svg('image', { width: H * 0.6, height: H, preserveAspectRatio: 'xMidYMax meet', 'class': 'p-walker' }, P.people);
+    var n = 0, steps = setInterval(function () { n = (n + 1) % 4; link(w, '/static/hq/walk' + (n + 1) + '.webp'); }, 170);
+    link(w, '/static/hq/walk1.webp');
+    var leg = function (i) {
+      if (i >= legs.length) { clearInterval(steps); w.parentNode && w.parentNode.removeChild(w); done(); return; }
+      var L = legs[i], back = L.to < L.from;
+      w.setAttribute('x', -H * 0.3); w.setAttribute('y', -H);
+      var at = function (x) { return 'translate(' + x + 'px, ' + L.y + 'px)' + (back ? ' scaleX(-1)' : ''); };
+      var anim = w.animate([{ transform: at(L.from), opacity: 0 }, { transform: at(L.from + (L.to - L.from) * 0.12), opacity: 1, offset: 0.12 },
+        { transform: at(L.from + (L.to - L.from) * 0.88), opacity: 1, offset: 0.88 }, { transform: at(L.to), opacity: 0 }],
+        { duration: Math.abs(L.to - L.from) * 13, fill: 'forwards' });
+      anim.onfinish = function () { leg(i + 1); };
+    };
+    leg(0);
+  }
+
+  // the campus around the building: the garden picture covers the whole screen, the building stands on its
+  // pavement line, trees frame it at the sides and cars pass on the garden's road
+  var G_W = 1672, G_H = 941, G_GROUND = 0.905, G_ROAD = 0.955;
+  function photoLayout(el) {
+    if (P.lastW && (P.lastW !== window.innerWidth || P.lastH !== window.innerHeight)) {
+      [].forEach.call(document.querySelectorAll('.p-car-img, .p-ped'), function (e) { e.parentNode && e.parentNode.removeChild(e); });
+    }
+    P.lastW = window.innerWidth; P.lastH = window.innerHeight;
+    var W = window.innerWidth, H = window.innerHeight, pad = W < 700 ? 6 : 16, pr = PW / PH;
+    var s = Math.max(W / G_W, H / G_H), gw = G_W * s, gh = G_H * s, gx = (W - gw) / 2, gy = H - gh;
+    var ground = gy + G_GROUND * gh;
+    var bh = Math.min(0.86 * gh, (W - pad * 2) / pr, ground - pad), bw = bh * pr;
+    el.style.setProperty('width', Math.round(bw) + 'px');
+    el.style.setProperty('height', Math.round(bh) + 'px');
+    el.style.setProperty('left', Math.round((W - bw) / 2) + 'px');
+    el.style.setProperty('top', Math.round(ground - bh) + 'px');
+    el.style.removeProperty('max-height');
+    var lay = document.querySelectorAll('.campus-day, .campus-night');
+    for (var i = 0; i < lay.length; i++) {
+      lay[i].style.setProperty('background-size', Math.round(gw) + 'px ' + Math.round(gh) + 'px');
+      lay[i].style.setProperty('background-position', Math.round(gx) + 'px ' + Math.round(gy) + 'px');
+    }
+    var th = bh * 0.92, tl = $('tree-l'), tr = $('tree-r');
+    if (tl && tr && tl.parentNode !== document.body) {   // trees stand in front of the footpath walkers
+      document.body.appendChild(tl); document.body.appendChild(tr);
+      tl.classList.add('front'); tr.classList.add('front');
+    }
+    if (tl && tr) {
+      tl.style.setProperty('height', Math.round(th) + 'px'); tr.style.setProperty('height', Math.round(th) + 'px');
+      tl.style.setProperty('top', Math.round(ground - th) + 'px'); tr.style.setProperty('top', Math.round(ground - th) + 'px');
+      tl.style.setProperty('right', Math.round(W - (W - bw) / 2 - bw * 0.05) + 'px');
+      tr.style.setProperty('left', Math.round(W - (W - bw) / 2 - bw * 0.05) + 'px');
+    }
+    P.lane = { y: gy + G_ROAD * gh, h: gh * 0.05, w: W };
+    P.garden = { x: gx, y: gy, s: s };
+    P.walkway = { y: gy + 0.885 * gh, h: bh * 0.13, w: W };   // the footpath between the steps and the road
+  }
+  var P_CARS = 7, P_CAR_SIZE = [1, 1, 1, 1, 1.28, 1.35, 1.08];   // car6 is the city bus, car7 the Thar
+  function photoCars() {   // a real car now and then on the garden road, in either direction, lights on at night
+    var road = $('campus-road');
+    if (road && road.parentNode !== document.body) { document.body.appendChild(road); road.classList.add('front'); }   // the road is nearest to us: cars pass in front of trees and people
+    if (!road || !P.lane || worldPaused() || (reduceMotion && reduceMotion.matches)) return;
+    var now = Date.now();
+    if (now < (P.nextCar || 0)) return;
+    P.nextCar = now + (3500 + rand(now % 997) * 7000) * ((navigator.hardwareConcurrency || 8) <= 4 ? 2 : 1);
+    var right = rand(now % 101) > 0.5, k = 1 + Math.floor(rand(now % 53) * P_CARS), night = (P.dark || 0) > 0.5;
+    var car = document.createElement('img');
+    car.className = 'p-car-img';
+    car.alt = '';
+    car.src = '/static/hq/car' + Math.min(P_CARS, k) + '-' + (night ? 'night' : 'day') + '.webp';
+    P.carDir = !P.carDir; right = P.carDir;   // alternate: one lane each way
+    var base = P.lane.h * (right ? 1.5 : 1.3), h = base * P_CAR_SIZE[Math.min(P_CARS, k) - 1], y = P.lane.y - h + (right ? base * 0.5 : -base * 0.18);
+    car.style.setProperty('z-index', right ? '2' : '1');   // the near lane passes in front of the far one
+    car.style.setProperty('height', Math.round(h) + 'px');
+    car.style.setProperty('top', Math.round(y) + 'px');
+    road.appendChild(car);
+    var from = right ? -h * 3 : P.lane.w + h * 3, to = right ? P.lane.w + h * 3 : -h * 3, flip = right ? '' : ' scaleX(-1)';
+    var a = car.animate([{ transform: 'translateX(' + from + 'px)' + flip }, { transform: 'translateX(' + to + 'px)' + flip }],
+      { duration: 9000 + rand(now % 37) * 5000 });
+    a.onfinish = function () { car.parentNode && car.parentNode.removeChild(car); };
+  }
+  function photoWalkers() {   // passers-by on the footpath, now and then, either way, with real steps
+    var road = $('campus-walk'), L = P.walkway;
+    if (!road && document.body) { road = document.createElement('div'); road.id = 'campus-walk'; road.className = 'campus-walk'; document.body.appendChild(road); }
+    if (!road || !L || P.walkerNext > Date.now() || (reduceMotion && reduceMotion.matches)) return;
+    P.walkerNext = Date.now() + 7000 + Math.random() * 12000;
+    if (road.querySelectorAll('.p-ped').length >= 3) return;
+    var P_PEDS = [['pedm', 4], ['pedw', 4], ['pedg', 2], ['peds', 2], ['pedu', 2], ['pedk', 2], ['dog', 4, 0.36], ['cat', 2, 0.22], ['dog', 4, 0.36]];
+    var busy = [].map.call(road.querySelectorAll('.p-ped'), function (e) { return e.getAttribute('data-who'); });
+    var free = P_PEDS.filter(function (q) { return busy.indexOf(q[0]) < 0; });   // never the same person twice at once
+    var pk = free[Math.floor(Math.random() * free.length)], who = pk[0], nf = pk[1], left = Math.random() < 0.5, h = Math.round(L.h * (pk[2] || 1));
+    var im = document.createElement('img');
+    im.className = 'p-ped'; im.setAttribute('data-who', who); im.alt = ''; im.src = '/static/hq/' + who + '1.webp';
+    im.style.setProperty('height', h + 'px'); im.style.setProperty('top', Math.round(L.y - h) + 'px');
+    road.appendChild(im);
+    var n = 0, steps = setInterval(function () { im.style.setProperty('top', Math.round(P.walkway.y - h) + 'px'); n = (n + 1) % nf; im.src = '/static/hq/' + who + (n + 1) + '.webp'; }, nf === 2 ? 520 : 330);
+    var a = left ? L.w + 60 : -80, b = left ? -80 : L.w + 60, f = left ? ' scaleX(-1)' : '';
+    im.animate([{ transform: 'translateX(' + a + 'px)' + f }, { transform: 'translateX(' + b + 'px)' + f }],
+      { duration: Math.abs(b - a) / Math.max(22, L.h * (pk[2] ? 0.42 : 0.3)) * 1000 }).onfinish = function () {
+      clearInterval(steps); im.parentNode && im.parentNode.removeChild(im);
+    };
+  }
+  // the two curving garden paths at the sides: now and then someone strolls along one, small in the distance
+  var G_PATHS = [[[400, 622], [300, 648], [240, 676], [205, 712], [170, 770]], [[1210, 630], [1260, 652], [1330, 672], [1450, 688], [1560, 700]]];
+  function photoPaths() {
+    var road = $('campus-paths'), G = P.garden, L = P.walkway, cm = document.querySelector('.campus');
+    if (!road && cm) { road = document.createElement('div'); road.id = 'campus-paths'; road.className = 'campus-paths'; cm.appendChild(road); }
+    if (!road || !G || !L || P.pathNext > Date.now() || (reduceMotion && reduceMotion.matches)) return;
+    P.pathNext = Date.now() + 4000 + Math.random() * 7000;
+    if (road.querySelectorAll('.p-stroll').length >= 2) return;
+    var kinds = [['pedm', 4], ['pedw', 4], ['pedg', 2], ['peds', 2], ['pedu', 2], ['pedk', 2], ['dog', 4, 0.36]];
+    var pk = kinds[Math.floor(Math.random() * kinds.length)], pts = G_PATHS[Math.random() < 0.5 ? 0 : 1].slice();
+    if (Math.random() < 0.5) pts.reverse();
+    var sc = function (py) { return 0.42 + (py - 620) / 150 * 0.5; };   // nearer the bottom of the picture = bigger
+    var im = document.createElement('img'), base = L.h * (pk[2] || 1);
+    im.className = 'p-ped p-stroll'; im.alt = ''; im.src = '/static/hq/' + pk[0] + '1.webp';
+    im.style.setProperty('height', Math.round(base) + 'px'); im.style.setProperty('top', '0px');
+    im.style.setProperty('transform-origin', '50% 100%');
+    road.appendChild(im);
+    var n = 0, steps = setInterval(function () { n = (n + 1) % pk[1]; im.src = '/static/hq/' + pk[0] + (n + 1) + '.webp'; }, pk[1] === 2 ? 560 : 360);
+    var frames = [], len = 0, i, k = base;
+    for (i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    var flip = pts[pts.length - 1][0] < pts[0][0] ? ' scaleX(-1)' : '';
+    for (i = 0; i < pts.length; i++) {
+      var x = G.x + pts[i][0] * G.s, y = G.y + pts[i][1] * G.s, z = sc(pts[i][1]);
+      frames.push({ transform: 'translate(' + (x - k * 0.3) + 'px, ' + (y - k) + 'px) scale(' + z + ')' + flip, opacity: i === 0 || i === pts.length - 1 ? 0 : 1 });
+    }
+    frames[1].opacity = 1;
+    im.animate(frames, { duration: len * G.s / Math.max(14, L.h * 0.16) * 1000 }).onfinish = function () {
+      clearInterval(steps); im.parentNode && im.parentNode.removeChild(im);
+    };
+  }
+  function photoBirds() {   // a small flock crosses the sky now and then, by day only
+    var sky = $('campus-walk'), L = P.walkway;
+    if (!sky || !L || P.birdNext > Date.now() || P.dark > 0.5 || (reduceMotion && reduceMotion.matches)) return;
+    P.birdNext = Date.now() + 22000 + Math.random() * 20000;
+    var n = 3 + Math.floor(Math.random() * 3), y0 = 30 + Math.random() * L.y * 0.18, left = Math.random() < 0.5, i;
+    for (i = 0; i < n; i++) (function (i) {
+      var b = document.createElementNS(SVGNS, 'svg'), size = 10 + Math.random() * 6;
+      b.setAttribute('viewBox', '0 0 20 10'); b.setAttribute('class', 'p-bird');
+      b.style.setProperty('width', size + 'px'); b.style.setProperty('top', Math.round(y0 + i * 9 + Math.random() * 10) + 'px');
+      var w = document.createElementNS(SVGNS, 'path');
+      w.setAttribute('d', 'M0 4 Q5 0 10 6 Q15 0 20 4'); w.setAttribute('fill', 'none'); w.setAttribute('stroke', '#2b2b2b'); w.setAttribute('stroke-width', '1.6');
+      b.appendChild(w); sky.appendChild(b);
+      w.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(-0.6)' }, { transform: 'scaleY(1)' }], { duration: 380 + Math.random() * 120, iterations: Infinity });
+      var a = left ? L.w + 40 + i * 25 : -40 - i * 25, c = left ? -60 : L.w + 60;
+      b.animate([{ transform: 'translate(' + a + 'px, 0px)' }, { transform: 'translate(' + (a + c) / 2 + 'px, -18px)' }, { transform: 'translate(' + c + 'px, 6px)' }],
+        { duration: 16000 + Math.random() * 3000 }).onfinish = function () { b.parentNode && b.parentNode.removeChild(b); };
+    })(i);
+  }
+  function photoTrees() {   // the two front trees sway very gently
+    if (P.swaying || (reduceMotion && reduceMotion.matches)) return;
+    P.swaying = true;
+    ['tree-l', 'tree-r'].forEach(function (id, i) {
+      var t = $(id);
+      if (t && t.animate) t.animate([{ transform: 'skewX(0deg)' }, { transform: 'skewX(' + (i ? -1.8 : 1.8) + 'deg)', offset: 0.35 }, { transform: 'skewX(' + (i ? -0.6 : 0.6) + 'deg)', offset: 0.55 },
+        { transform: 'skewX(' + (i ? -2.4 : 2.4) + 'deg)', offset: 0.75 }, { transform: 'skewX(0deg)' }],   // the crown bends in the breeze, the trunk base stays put
+        { duration: 9000 + i * 1700, iterations: Infinity, easing: 'ease-in-out' });
+    });
+  }
+
+  function renderPhoto(d) {
+    var live = !!(d.meeting && d.meeting.active), joining = 0;
+    for (var i = 0; i < d.agents.length; i++) {
+      var a = d.agents[i], u = P.unit(a.id, a);
+      if (!u) continue;
+      if (!a.active) {   // a reserved desk: an empty chair, no person, one quiet tag for the whole row
+        joining++;
+        u.body.setAttribute('display', 'none');
+        u.tag.setAttribute('display', 'none');
+        setText(u.title, personOf(a) + ' (' + a.name + '): joining soon');
+        continue;
+      }
+      var away = live && a.id === 'pa', state = away ? 'away' : a.status;
+      setClass(u.g, 'p-unit ' + state + (S.selected === a.id ? ' selected' : ''));
+      pTag(u, personOf(a) + ' \u00b7 ' + (u.seat.compact ? (STATUS_LABEL[a.status] || 'Ready') : away ? 'In a meeting' : (a.short || STATUS_LABEL[a.status] || 'Ready')));
+      setText(u.title, personOf(a) + ' (' + a.name + '): ' + (away ? 'In a meeting with the CEO' : (a.bubble || STATUS_LABEL[a.status])));
+      if (a.id === 'pa') pMove(u, away ? P_MEET : null);
+    }
+    var ceo = P.units.ceo;
+    if (ceo) {
+      setClass(ceo.g, 'p-unit ' + (live ? 'away' : 'on_duty'));
+      pTag(ceo, live ? 'You \u00b7 In a meeting' : 'You (' + ownerName() + ')');
+      setText(ceo.title, 'You (' + ownerName() + ')');
+      pMove(ceo, live ? { x: 700, y: 352 } : null);
+    }
+    if (!P.joinTag) {
+      P.joinTag = svg('g', { 'class': 'p-tag p-join', transform: 'translate(1357 621)' }, P.people);
+      P.joinTag.bg = svg('rect', { x: -80, y: -9, width: 160, height: 18, rx: 9, 'class': 'p-tag-bg' }, P.joinTag);
+      P.joinTag.txt = svg('text', { x: 0, y: 3.6, 'text-anchor': 'middle', 'class': 'p-tag-txt' }, P.joinTag);
+    }
+    setText(P.joinTag.txt, joining ? joining + ' desks reserved \u00b7 joining soon' : '');
+    P.joinTag.setAttribute('display', joining ? 'inline' : 'none');
+  }
+  function photoLight(dark) {   // the night picture fades in slowly at dusk, but opens at the right light
+    if (!P.night) return;
+    if (!P.lit) { P.night.style.setProperty('transition', 'none'); P.lit = true; setTimeout(function () { P.night.style.removeProperty('transition'); }, 100); }
+    P.night.style.setProperty('opacity', String(dark));
+    var cn = $('campus-night'); if (cn) cn.style.setProperty('opacity', String(dark));
+    P.dark = dark;
+    if (P.lamps) P.lamps.style.setProperty('opacity', String(Math.max(0, dark - 0.2) * 0.9));
+    ['tree-l', 'tree-r'].forEach(function (id) { var t = $(id); if (t) t.style.setProperty('filter', 'brightness(' + (1 - dark * 0.62).toFixed(2) + ') saturate(' + (1 - dark * 0.3).toFixed(2) + ')'); });
+    document.documentElement.style.setProperty('--photo-bg', blend('#e6e1d7', '#06080d', dark));
+  }
+
+  // ---- the hidden roof-sign menu: Full team list, Past meetings, Logout
+  function openRoofMenu(x, y) {
+    var m = $('roof-menu');
+    m.hidden = false;
+    var w = m.offsetWidth, h = m.offsetHeight;
+    m.style.setProperty('left', Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) + 'px');
+    m.style.setProperty('top', Math.max(8, Math.min(window.innerHeight - h - 8, y + 10)) + 'px');
+    var first = m.querySelector('button');
+    if (first) first.focus();
+  }
+  function closeRoofMenu() { var m = $('roof-menu'); if (m) m.hidden = true; }
+  function openSheet(title) {
+    setText($('sheet-title'), title);
+    $('sheet').hidden = false;
+    $('sheet-close').focus();
+    return $('sheet-body');
+  }
+  function closeSheet() {
+    var sh = $('sheet');
+    if (!sh || sh.hidden) return;
+    var grid = $('team-grid'), home = document.querySelector('.team-side');
+    if (grid && home && grid.parentNode !== home) home.appendChild(grid);   // the team list goes back home, still live
+    $('sheet-body').textContent = '';
+    sh.hidden = true;
+  }
+  function roofAction(act) {
+    closeRoofMenu();
+    if (act === 'logout') { logout(); return; }
+    if (act === 'team') {
+      var body = openSheet('Team');
+      body.textContent = '';
+      body.appendChild($('team-grid'));
+      return;
+    }
+    if (act === 'meetings') {
+      var b = openSheet('Past meetings');
+      b.textContent = 'Loading\u2026';
+      api('/api/meetings').then(function (list) {
+        b.textContent = '';
+        if (!list || !list.length) { b.appendChild(el('p', 'empty', 'No meetings yet.')); return; }
+        for (var i = 0; i < list.length; i++) {
+          var row = el('div', 'mt');
+          row.appendChild(el('b', '', String(list[i].started_at || '').replace('T', ' ').slice(0, 16) + ' IST'));
+          row.appendChild(el('p', '', list[i].summary || 'No summary saved.'));
+          b.appendChild(row);
+        }
+      }, function (err) { b.textContent = 'Could not load meetings: ' + err.message; });
+    }
+  }
+  document.addEventListener('click', function (e) {
+    var m = $('roof-menu');
+    if (m && !m.hidden && !m.contains(e.target)) closeRoofMenu();
+    var btn = e.target.closest && e.target.closest('#roof-menu button');
+    if (btn) roofAction(btn.getAttribute('data-act'));
+    if (e.target === $('sheet') || (e.target.closest && e.target.closest('#sheet-close'))) closeSheet();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeRoofMenu(); closeSheet(); } });
+
+  // traffic on the road in front: simple modern cars both ways, more by day, with lights at night
+  var P_CAR = ['#e5e7eb', '#9ca3af', '#1f2937', '#7f1d1d', '#1e3a8a', '#f8fafc'];
+  function photoTraffic() {
+    if (!P.built || worldPaused() || (reduceMotion && reduceMotion.matches)) return;
+    var now = Date.now();
+    if (now < (P.nextCar || 0)) return;
+    P.nextCar = now + (2500 + rand(now % 997) * 6000) * ((navigator.hardwareConcurrency || 8) <= 4 ? 2 : 1);
+    var right = rand(now % 101) > 0.5, y = right ? 978 : 962, sc = right ? 1 : 0.92, col = P_CAR[Math.floor(rand(now % 53) * P_CAR.length)];
+    var car = svg('g', { 'class': 'p-car' }, P.road);
+    var body = svg('g', { transform: 'translate(0 ' + y + ') scale(' + (right ? -sc : sc) + ' ' + sc + ')' }, car);
+    svg('ellipse', { cx: 0, cy: 2, rx: 46, ry: 4, fill: '#000', opacity: 0.25 }, body);
+    svg('path', { d: 'M -44 -2 Q -44 -12 -34 -13 L -18 -14 Q -8 -24 8 -24 L 20 -23 Q 30 -16 38 -13 Q 46 -11 46 -3 L 46 1 L -44 1 Z', fill: col }, body);
+    svg('path', { d: 'M -12 -14 Q -5 -21 6 -21 L 16 -20.5 Q 23 -16 27 -13.5 Z', fill: '#1e293b', opacity: 0.85 }, body);
+    svg('circle', { cx: -26, cy: 1, r: 6.5, fill: '#111827' }, body);
+    svg('circle', { cx: 28, cy: 1, r: 6.5, fill: '#111827' }, body);
+    svg('rect', { x: 42, y: -9, width: 4, height: 3, rx: 1, 'class': 'p-head' }, body);
+    svg('rect', { x: -45, y: -9, width: 3, height: 3, rx: 1, 'class': 'p-tail' }, body);
+    var from = right ? -80 : PW + 80, to = right ? PW + 80 : -80, ms = 9000 + rand(now % 37) * 5000;
+    worldMove(car, [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }], ms);
+  }
+
   // ------------------------------------------------------------------ the living world around the building
   // Only scenery: nothing here says anything about the agents or the scanner. The sky follows the time in India
   // (a class on the svg, app.css); clouds drift with CSS; planes, birds, traffic and walkers come and go from tick().
@@ -1732,9 +2388,41 @@
     fog: ['M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242', 'M16 17H7M17 21H9'],
     storm: ['M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973', 'M13 12l-3 5h4l-3 5']
   };
+  // the real weather on the photo campus: rain streaks, a fog veil, a greyer day when cloudy, lightning in a storm
+  function photoWeather(kind) {
+    if (!document.documentElement.classList.contains('photo') || !document.body || P.wxKind === kind) return;
+    P.wxKind = kind;
+    var old = $('campus-wx'); if (old) old.parentNode.removeChild(old);
+    var lay = document.createElement('div'); lay.id = 'campus-wx'; lay.className = 'campus-wx'; document.body.appendChild(lay);
+    var day = document.querySelector('.campus-day');
+    if (day) day.style.setProperty('filter', kind === 'cloudy' || kind === 'fog' || kind === 'rain' || kind === 'drizzle' || kind === 'storm' ? 'saturate(0.75) brightness(0.86)' : kind === 'partly' ? 'brightness(0.95)' : 'none');
+    if (reduceMotion && reduceMotion.matches) return;
+    var wet = kind === 'rain' || kind === 'drizzle' || kind === 'storm';
+    if (kind === 'fog' || wet) { var f = document.createElement('div'); f.className = 'wx-veil' + (kind === 'fog' ? ' fog' : ''); lay.appendChild(f); }
+    if (wet) {
+      var n = kind === 'drizzle' ? 50 : kind === 'storm' ? 140 : 95, W2 = window.innerWidth, H2 = window.innerHeight;
+      for (var i = 0; i < n; i++) {
+        var d = document.createElement('i'), len = 14 + Math.random() * 22;
+        d.className = 'wx-drop'; d.style.setProperty('height', len + 'px'); d.style.setProperty('left', Math.round(Math.random() * W2) + 'px');
+        lay.appendChild(d);
+        d.animate([{ transform: 'translate(0px, ' + -len + 'px) rotate(12deg)' }, { transform: 'translate(' + -H2 * 0.2 + 'px, ' + (H2 + len) + 'px) rotate(12deg)' }],
+          { duration: (kind === 'drizzle' ? 1400 : 750) + Math.random() * 400, iterations: Infinity, delay: -Math.random() * 1500 });
+      }
+    }
+    if (kind === 'storm') {
+      var fl = document.createElement('div'); fl.className = 'wx-flash'; lay.appendChild(fl);
+      var bolt = function () {
+        if (P.wxKind !== 'storm') return;
+        fl.animate([{ opacity: 0 }, { opacity: 0.7, offset: 0.05 }, { opacity: 0.1, offset: 0.12 }, { opacity: 0.5, offset: 0.18 }, { opacity: 0 }], { duration: 900 });
+        setTimeout(bolt, 7000 + Math.random() * 14000);
+      };
+      setTimeout(bolt, 3000);
+    }
+  }
   function applyWeather(w) {
     var q = /[?&]wx=(clear|partly|cloudy|fog|drizzle|rain|snow|storm)\b/.exec(location.search);   // ?wx=rain previews a look
     var kind = q ? q[1] : (w && w.kind) || 'clear';
+    photoWeather(kind);
     if (S.root && kind !== W.wx) {
       if (W.wx) S.root.classList.remove('wx-' + W.wx);
       S.root.classList.add('wx-' + kind);
@@ -3100,6 +3788,7 @@
 
   // The board says only what the Watchman's last check found: the same words and limits as pa/scanner.py.
   function renderOps(s) {
+    photoTV(s);
     var o = S.ops, i;
     if (!o) return;
     function tile(n, cls, chip, val, sub) {
