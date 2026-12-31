@@ -125,7 +125,93 @@ def sky_doc(night):
     return d
 
 
+# Big-city towers further back, tallest at the sides where they show beside the office and between the Ashoka trees
+# (x0, x1, top, kind). Drawn before the nearer, lower towers (TOWERS), so those stand in front.
+CITY = [(-10, 56, 214, 'glass'), (64, 124, 288, 'grid'), (132, 204, 150, 'spire'), (214, 284, 312, 'step'),
+        (300, 356, 352, 'slant'), (520, 584, 330, 'glass'), (606, 652, 372, 'grid'), (1004, 1066, 318, 'step'),
+        (1090, 1142, 360, 'glass'), (1298, 1364, 300, 'grid'), (1376, 1444, 176, 'spire'), (1456, 1532, 238, 'step'),
+        (1544, 1606, 132, 'glass'), (1616, 1684, 262, 'slant')]
+CITY_DAY = {'glass': ('#a9cbec', '#7399c4', '#6787b0'), 'grid': ('#ccd5df', '#a9b7c7', '#93a3b6'),
+            'spire': ('#a3cadf', '#6e9cbc', '#62869f'), 'step': ('#d3d9e0', '#b0bccb', '#98a6b8'), 'slant': ('#8fb0d6', '#5f82ad', '#577699')}
+
+
+def city_tower(d, rnd, x0, x1, top, kind):
+    night = d.night
+    w, base = x1 - x0, SKY_BASE
+    sw = max(6, w * .14)
+    if night:
+        face, side = d.lg('cwn', [(0, '#1c2747'), (1, '#111a31')]), '#0a1125'
+    else:
+        c0, c1, side = CITY_DAY[kind]
+        face = d.lg('cw' + kind, [(0, c0), (1, c1)])
+    out = []
+    boxes = [(x0, x1, top)]
+    if kind == 'step':   # setbacks: narrower blocks on top of each other
+        h = base - top
+        boxes = [(x0, x1, top + h * .3), (x0 + w * .13, x1 - w * .13, top + h * .12), (x0 + w * .27, x1 - w * .27, top)]
+    for (a, b, t) in boxes:
+        bw = b - a
+        out.append(PG([(b, t + 3), (b + sw * bw / w, t + 7), (b + sw * bw / w, base), (b, base)], side))
+        if kind == 'slant' and (a, b, t) == boxes[0]:
+            shape = [(a, t + bw * .42), (b, t), (b, base), (a, base)]
+        else:
+            shape = [(a, t), (b, t), (b, base), (a, base)]
+        out.append(PG(shape, face))
+        if night:
+            cols, rows = max(3, int(bw / 7)), int((base - t - 6) / 8)
+            for r in range(rows):
+                for c in range(cols):
+                    y = t + 5 + r * 8
+                    if kind == 'slant' and y < t + bw * .42 * (1 - (c + .5) / cols) + 4:
+                        continue
+                    if rnd.random() < .24:
+                        warm = rnd.random() < .7
+                        out.append(R(a + 2 + c * bw / cols, y, bw / cols - 2.6, 4.2, '#ffd98a' if warm else '#bfd6ff', opacity=n(rnd.uniform(.5, .95))))
+        else:
+            out.append(PG(shape, 'url(#tgrid)' if kind in ('grid', 'step') else 'url(#twin)'))
+            out.append(PG([(a + bw * .12, shape[0][1] + 2), (a + bw * .36, shape[0][1] + 2), (a + bw * .1, base), (a, base), (a, shape[0][1] + bw * .5)],
+                          '#ffffff', opacity=.12))
+            if kind != 'slant':
+                out.append(R(a, t, bw, 2, '#eef5fc', opacity=.75))
+    ct = boxes[-1]
+    cx = (ct[0] + ct[1]) / 2
+    if kind == 'spire':   # a tapered crown and a mast
+        cw = ct[1] - ct[0]
+        out.append(PG([(ct[0] + cw * .1, top), (cx, top - cw * .55), (ct[1] - cw * .1, top)], face))
+        out.append(R(cx - .9, top - cw * .55 - 46, 1.8, 46, '#0f1730' if night else '#5d7896'))
+        light_y = top - cw * .55 - 47
+    elif kind == 'slant':
+        light_y = top - 1
+        cx = ct[1] - 4
+    else:   # a plant room on the roof and an aerial
+        out.append(R(cx - w * .16, top - 9, w * .32, 9, side))
+        out.append(R(cx + w * .05, top - 34, 1.6, 26, '#0f1730' if night else '#5d7896'))
+        cx, light_y = cx + w * .05 + .8, top - 35
+    if night:
+        out += [C(cx, light_y, 5.5, d.rg('red', [(0, '#ff5a4a', .9), (1, '#ff5a4a', 0)])), C(cx, light_y, 1.5, '#ff8a7a')]
+        if kind in ('glass', 'spire'):
+            out.append(R(ct[0], ct[2], ct[1] - ct[0], 1.6, '#8fb8ff', opacity=.55))   # a lit crown line
+    return out
+
+
+def city(d):
+    rnd = random.Random(37)
+    if not d.night:
+        d.raw('twin', '<pattern id="twin" width="7" height="8" patternUnits="userSpaceOnUse">'
+                      '<rect x="0" y="6.6" width="7" height="1" fill="#ffffff" opacity=".5"/>'
+                      '<rect x="6" y="0" width=".9" height="8" fill="#4f6f98" opacity=".45"/></pattern>')
+        d.raw('tgrid', '<pattern id="tgrid" width="8" height="9" patternUnits="userSpaceOnUse">'
+                       '<rect x="1.6" y="2" width="4.8" height="5" fill="#6f87a3" opacity=".5"/></pattern>')
+    out = []
+    for (x0, x1, top, kind) in CITY:
+        out += city_tower(d, rnd, x0, x1, top, kind)
+    d.add(out)
+    if not d.night:   # they are far away: a light haze over them
+        d.add(R(-10, 120, GW + 20, SKY_BASE - 120, d.lg('chaze', [(0, '#d6ebf9', 0), (1, '#d6ebf9', .3)], 0, 120, 0, SKY_BASE, user=True)))
+
+
 def skyline(d):
+    city(d)
     rnd = random.Random(31)
     night = d.night
     if night:

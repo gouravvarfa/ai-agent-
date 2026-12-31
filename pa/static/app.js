@@ -2270,7 +2270,7 @@
     if (!P.night) return;
     if (!P.lit) {   // the first time: no fade at all, the page opens already at today's real light
       P.lit = true;
-      [P.night, $('campus-night'), $('campus-sky-night'), $('campus-clouds'), document.body].concat(P.greenNight || []).forEach(function (e) {
+      [P.night, $('campus-night'), $('campus-sky-night'), $('campus-clouds'), document.querySelector('.campus-day'), document.body].concat(P.greenNight || []).forEach(function (e) {
         if (!e) return; e.style.setProperty('transition', 'none');
         setTimeout(function () { e.style.removeProperty('transition'); }, 150);
       });
@@ -2279,6 +2279,8 @@
     (P.greenNight || []).forEach(function (im) { im.style.setProperty('opacity', String(dark)); });
     var cn = $('campus-night'); if (cn) cn.style.setProperty('opacity', String(dark));
     var sn = $('campus-sky-night'); if (sn) sn.style.setProperty('opacity', String(dark));
+    var cd = document.querySelector('.campus-day');   // the day garden steps aside late in the evening, so its light haze
+    if (cd) cd.style.setProperty('opacity', Math.min(1, Math.max(0, (1 - dark) / 0.3)).toFixed(3));   // never shows in the night sky
     P.dark = dark;
     cloudLook();
     if (P.lamps) P.lamps.style.setProperty('opacity', String(Math.max(0, dark - 0.2) * 0.9));
