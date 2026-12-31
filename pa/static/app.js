@@ -581,7 +581,7 @@
     if (PHOTO && P.built) {
       W.force = W.force || ((/[?&]tod=(night|dawn|day|dusk)\b/.exec(location.search) || [])[1]) || null;
       W.tod = W.force || timeOfDay(t.h, t.m);
-      if (UI.dark >= 0) photoLight(UI.dark);   // wait for the real sun times, so the page opens at the right light photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();
+      if (UI.dark >= 0) photoLight(UI.dark); photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();   // light waits for the real sun times, so the page opens at the right light
     }
     if (S.data) {
       var list = S.data.agents;
