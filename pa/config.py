@@ -74,7 +74,8 @@ def get_settings() -> Settings:
     return Settings(
         app_pin=env("APP_PIN", "").strip(),
         session_secret=env("SESSION_SECRET", "").strip(),
-        owner_name=env("OWNER_NAME", d.owner_name).strip() or d.owner_name,
+        # "CEO" was the old placeholder (it may still be set on Render): treat it as no name, so the real one shows
+        owner_name=(lambda v: d.owner_name if v.upper() in ("", "CEO") else v)(env("OWNER_NAME", d.owner_name).strip()),
         on_render=bool(env("RENDER")),  # Render sets RENDER=true on every service
         scanner_base_url=env("SCANNER_BASE_URL", d.scanner_base_url).strip().rstrip("/"),
         eod_json_url=env("EOD_JSON_URL", d.eod_json_url).strip(),
