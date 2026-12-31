@@ -24,4 +24,4 @@ services:
       - key: CLAUDE_EFFORT
         value: low
       - key: OWNER_NAME
-        value: CEO
+        value: Yogesh Septa

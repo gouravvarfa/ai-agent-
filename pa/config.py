@@ -29,7 +29,7 @@ def load_dotenv(path: Path) -> None:
 class Settings:
     app_pin: str = ""
     session_secret: str = ""
-    owner_name: str = "CEO"
+    owner_name: str = "Yogesh Septa"
     on_render: bool = False
     scanner_base_url: str = "https://stockscanner-efea.onrender.com"
     eod_json_url: str = "https://raw.githubusercontent.com/gouravvarfa/stockscanner/main/frontend/public/eod/one_red.json"

@@ -460,6 +460,7 @@
     var m = el && /[?&]v=([\w.-]+)/.exec(el.getAttribute('src'));
     return m ? m[1] : '';
   })();
+  var VQ = APP_VERSION ? '?v=' + APP_VERSION : '';   // the drawings' addresses carry the version, so a new one is never taken from an old cache
   function checkForUpdate() {
     if (!APP_VERSION || !window.fetch) return;
     fetch('/static/version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
@@ -581,7 +582,7 @@
     if (PHOTO && P.built) {
       W.force = W.force || ((/[?&]tod=(night|dawn|day|dusk)\b/.exec(location.search) || [])[1]) || null;
       W.tod = W.force || timeOfDay(t.h, t.m);
-      if (UI.dark >= 0) photoLight(UI.dark); photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees();   // light waits for the real sun times, so the page opens at the right light
+      if (UI.dark >= 0) photoLight(UI.dark); photoCars(); photoWalkers(); photoPaths(); photoBirds(); photoTrees(); photoClouds(); photoPlanes();   // light waits for the real sun times, so the page opens at the right light
     }
     if (S.data) {
       var list = S.data.agents;
@@ -1608,8 +1609,8 @@
     watchman:  { src: 'kavya', f: 0.47, H: 130, work: 'kavya-w' },
     incident:  { src: 'neha', f: 0.49, H: 126, work: 'neha-w' },
     pa:        { src: 'ananya', f: 0.64, H: 112, work: 'ana-w', wn: 3, wf: 0.8, meet: { src: 'ananya-meet', f: 0.44, H: 112 } },
-    developer: { src: 'isha', top: 0.5, H: 86 },
-    tester:    { src: 'riya', top: 0.5, H: 86 }
+    developer: { src: 'isha', top: 0.255, H: 98 },   // her chair's wheels stand on the floor line (y 639)
+    tester:    { src: 'riya', top: 0.255, H: 98 }
   };
   var P = { built: false, units: {} };
 
@@ -1624,9 +1625,10 @@
     svg('rect', { x: 0, y: 0, width: 150, height: 140 }, sky);
     svg('rect', { x: 1436, y: 0, width: 149, height: 140 }, sky);
     var img = svg('g', { 'class': 'p-base' }, root);
-    link(svg('image', { x: 0, y: 0, width: PW, height: PH, preserveAspectRatio: 'none', 'class': 'p-day' }, img), '/static/hq/building-day.webp');
+    P.dayImg = svg('image', { x: 0, y: 0, width: PW, height: PH, preserveAspectRatio: 'none', 'class': 'p-day' }, img);
+    link(P.dayImg, '/static/hq/vec/building-day.svg' + VQ);   // the building is drawn in code: sharp at any zoom
     P.night = svg('image', { x: 0, y: 0, width: PW, height: PH, preserveAspectRatio: 'none', 'class': 'p-night' }, img);
-    link(P.night, '/static/hq/building-night.webp');
+    link(P.night, '/static/hq/vec/building-night.svg' + VQ);
     P.sky = svg('g', { 'class': 'p-sky', 'aria-hidden': 'true' }, root);
     for (var i = 0; i < 0; i++) {   // soft high clouds drifting in the strip of sky
       var c = svg('g', { 'class': 'p-cloud drift' }, P.sky), dur = 300 + rand(i + 11) * 200;
@@ -1641,6 +1643,7 @@
     photoLife(root, defs);
     P.road = svg('g', { 'class': 'p-road', 'aria-hidden': 'true' }, root);
     P.people = svg('g', { 'class': 'p-people' }, root);
+    photoPlants();
     var dv = svg('image', { x: 662, y: 485, width: 68, height: 100, preserveAspectRatio: 'xMidYMid meet', 'class': 'p-deity' }); P.people.parentNode.insertBefore(dv, P.people);   // a clear picture of Shreenathji in the niche
     link(dv, '/static/hq/shreenathji.webp');
     photoStaff();
@@ -1768,14 +1771,14 @@
     if (el.animate && !(reduceMotion && reduceMotion.matches)) el.animate(frames, { duration: ms, iterations: Infinity, easing: 'ease-in-out', delay: -rand(ms % 97) * ms });
   }
   function breathe(g, y) {   // a seated person shifts a little now and then: a slow lean, a small turn, back
-    var im = g.querySelector('image'); if (!im) return;
-    im.style.setProperty('transform-box', 'fill-box');
-    im.style.setProperty('transform-origin', '50% 85%');
-    var k = rand(y) < 0.5 ? 1 : -1, f = [   // only a slow, calm lean now and then: no jitter
-      { transform: 'rotate(0deg)', offset: 0 }, { transform: 'rotate(0deg)', offset: 0.35 },
-      { transform: 'rotate(' + 1.2 * k + 'deg)', offset: 0.5 }, { transform: 'rotate(' + 1.2 * k + 'deg)', offset: 0.65 },
-      { transform: 'rotate(0deg)', offset: 0.8 }, { transform: 'rotate(0deg)', offset: 1 }];
-    if (im.animate && !(reduceMotion && reduceMotion.matches)) im.animate(f, { duration: 14000 + rand(y) * 6000, iterations: Infinity, easing: 'ease-in-out', delay: -rand(y + 3) * 9000 });
+    var im = g.querySelector('image'); if (!im || (reduceMotion && reduceMotion.matches)) return;
+    // an SVG animation, not a CSS one: a CSS transform animation puts the photo on its own layer, which the
+    // browser does not redraw when you zoom in, so the person went blurry while the building stayed sharp
+    var x = +im.getAttribute('x'), top = +im.getAttribute('y'), w = +im.getAttribute('width'), h = +im.getAttribute('height');
+    var c = ' ' + (x + w / 2) + ' ' + (top + h * 0.85), z = '0' + c, a = (rand(y) < 0.5 ? 1.2 : -1.2) + c;   // only a slow, calm lean: no jitter
+    svg('animateTransform', { attributeName: 'transform', type: 'rotate', values: [z, z, a, a, z, z].join(';'), keyTimes: '0;0.35;0.5;0.65;0.8;1',
+      calcMode: 'spline', keySplines: '0 0 1 1;0.42 0 0.58 1;0 0 1 1;0.42 0 0.58 1;0 0 1 1', repeatCount: 'indefinite',
+      dur: Math.round(14000 + rand(y) * 6000) + 'ms', begin: '-' + Math.round(rand(y + 3) * 9000) + 'ms' }, im);
   }
   function photoLife(root, defs) {
     var life = svg('g', { 'class': 'p-life', 'aria-hidden': 'true', 'pointer-events': 'none' }, root);
@@ -1964,6 +1967,12 @@
     leg(0);
   }
 
+  // HD: the light pictures open the page fast; on sharp screens (iPad, retina) or when zoomed in, the 2x pictures
+  // are fetched in the background and swapped in once loaded, at the same size and place
+  // the building, the garden, the trees and the cars are all drawn (SVG), so they are sharp at any size and zoom:
+  // there are no sharper copies to swap in any more
+  function photoHD() {}
+
   // the campus around the building: the garden picture covers the whole screen, the building stands on its
   // pavement line, trees frame it at the sides and cars pass on the garden's road
   var G_W = 1672, G_H = 941, G_GROUND = 0.905, G_ROAD = 0.955;
@@ -1977,15 +1986,21 @@
     var ground = gy + G_GROUND * gh;
     var bh = Math.min(0.86 * gh, (W - pad * 2) / pr, ground - pad), bw = bh * pr;
     el.style.setProperty('width', Math.round(bw) + 'px');
+    P.bwPx = bw;
     el.style.setProperty('height', Math.round(bh) + 'px');
     el.style.setProperty('left', Math.round((W - bw) / 2) + 'px');
     el.style.setProperty('top', Math.round(ground - bh) + 'px');
     el.style.removeProperty('max-height');
-    var lay = document.querySelectorAll('.campus-day, .campus-night');
+    var lay = document.querySelectorAll('.campus-day, .campus-night, .campus-sky');
     for (var i = 0; i < lay.length; i++) {
       lay[i].style.setProperty('background-size', Math.round(gw) + 'px ' + Math.round(gh) + 'px');
       lay[i].style.setProperty('background-position', Math.round(gx) + 'px ' + Math.round(gy) + 'px');
     }
+    ['campus-clouds', 'campus-planes'].forEach(function (id) {   // these layers are the garden's own box, so the clouds
+      var c = $(id); if (!c) return;                              // and the planes sit where the drawing puts them
+      c.style.setProperty('left', Math.round(gx) + 'px'); c.style.setProperty('top', Math.round(gy) + 'px');
+      c.style.setProperty('width', Math.round(gw) + 'px'); c.style.setProperty('height', Math.round(gh) + 'px');
+    });
     var th = bh * 0.92, tl = $('tree-l'), tr = $('tree-r');
     if (tl && tr && tl.parentNode !== document.body) {   // trees stand in front of the footpath walkers
       document.body.appendChild(tl); document.body.appendChild(tr);
@@ -2000,6 +2015,7 @@
     P.lane = { y: gy + G_ROAD * gh, h: gh * 0.05, w: W };
     P.garden = { x: gx, y: gy, s: s };
     P.walkway = { y: gy + 0.885 * gh, h: bh * 0.13, w: W };   // the footpath between the steps and the road
+    photoHD();
   }
   var P_CARS = 7, P_CAR_SIZE = [1, 1, 1, 1, 1.28, 1.35, 1.08];   // car6 is the city bus, car7 the Thar
   function photoCars() {   // a real car now and then on the garden road, in either direction, lights on at night
@@ -2013,7 +2029,7 @@
     var car = document.createElement('img');
     car.className = 'p-car-img';
     car.alt = '';
-    car.src = '/static/hq/car' + Math.min(P_CARS, k) + '-' + (night ? 'night' : 'day') + '.webp';
+    car.src = '/static/hq/vec/car' + Math.min(P_CARS, k) + '-' + (night ? 'night' : 'day') + '.svg' + VQ;
     P.carDir = !P.carDir; right = P.carDir;   // alternate: one lane each way
     var base = P.lane.h * (right ? 1.5 : 1.3), h = base * P_CAR_SIZE[Math.min(P_CARS, k) - 1], y = P.lane.y - h + (right ? base * 0.5 : -base * 0.18);
     car.style.setProperty('z-index', right ? '2' : '1');   // the near lane passes in front of the far one
@@ -2094,6 +2110,117 @@
         { duration: 16000 + Math.random() * 3000 }).onfinish = function () { b.parentNode && b.parentNode.removeChild(b); };
     })(i);
   }
+  // the drawn plants: their pots are part of the building drawing, the leaves sway a little in the breeze;
+  // the roof vines swing from the sign's top edge and the front hedges ripple; the outside greens dim after dark
+  var P_PLANTS = [   // file, base x, base y (top of the pot), width, height, mirrored
+    ['plant-a', 116, 367, 84, 118, 0], ['plant-b', 520, 378, 54, 72, 1], ['plant-c', 626, 364, 56, 84, 0], ['plant-a', 918, 369, 60, 94, 1],
+    ['plant-b', 1006, 377, 72, 90, 0], ['plant-c', 1436, 374, 94, 106, 1], ['plant-a', 120, 600, 80, 100, 1], ['plant-s', 945, 574, 20, 34, 0],
+    ['plant-b', 1197, 601, 58, 68, 0], ['plant-c', 118, 810, 66, 82, 0], ['plant-a', 535, 816, 58, 100, 1], ['plant-b', 1005, 793, 62, 88, 1]
+  ];
+  var P_VINES = [['vine-a', 371.5, 16, 263, 122, 29], ['vine-b', 1216, 16, 262, 122, 29]];   // file, centre x, top y, width, height, sign edge
+  var P_HEDGES = [['hedge-l0', 77, 90.2], ['hedge-l1', 161.2, 90.2], ['hedge-l2', 245.4, 90.2], ['hedge-l3', 329.6, 90.2], ['hedge-l4', 413.8, 90.2],
+    ['hedge-r0', 1078, 92.8], ['hedge-r1', 1164.8, 92.8], ['hedge-r2', 1251.6, 92.8], ['hedge-r3', 1338.4, 92.8], ['hedge-r4', 1425.2, 92.8]];   // file, x, width
+  function photoPlants() {
+    var layer = svg('g', { 'class': 'p-plants', 'aria-hidden': 'true', 'pointer-events': 'none' });
+    P.people.parentNode.insertBefore(layer, P.people);
+    P.greenNight = [];
+    var calm = reduceMotion && reduceMotion.matches;
+    function pic(parent, file, x, y, w, h, night) {
+      var im = svg('image', { x: x, y: y, width: w, height: h, preserveAspectRatio: 'none' }, parent);
+      if (night) im.setAttribute('class', 'p-night');
+      link(im, '/static/hq/vec/' + file + '.svg' + VQ);
+      if (night) { im.style.setProperty('opacity', String(P.dark || 0)); P.greenNight.push(im); }
+      return im;
+    }
+    function sway(el, origin, amp, dur, k) {
+      el.style.setProperty('transform-box', 'fill-box');
+      el.style.setProperty('transform-origin', origin);
+      if (calm || !el.animate) return;
+      el.animate([{ transform: 'skewX(0deg)' }, { transform: 'skewX(' + amp.toFixed(2) + 'deg)', offset: 0.3 },
+        { transform: 'skewX(' + (-amp * 0.45).toFixed(2) + 'deg)', offset: 0.65 }, { transform: 'skewX(0deg)' }],
+        { duration: dur, iterations: Infinity, easing: 'ease-in-out', delay: -rand(k) * dur });
+    }
+    P_PLANTS.forEach(function (p, i) {
+      var g = svg('g', p[5] ? { transform: 'translate(' + 2 * p[1] + ' 0) scale(-1 1)' } : {}, layer);
+      sway(pic(g, p[0], p[1] - p[3] / 2, p[2] - p[4], p[3], p[4]), '50% 100%', 1.4 + rand(i + 40) * 1.1, 5200 + rand(i + 20) * 3600, i + 7);
+    });
+    P_VINES.forEach(function (v, i) {
+      var g = svg('g', {}, layer);
+      pic(g, v[0], v[1] - v[3] / 2, v[2], v[3], v[4]); pic(g, v[0] + '-n', v[1] - v[3] / 2, v[2], v[3], v[4], true);
+      sway(g, '50% ' + (v[5] / v[4] * 100).toFixed(1) + '%', 2.4, 7600 + i * 1300, i + 60);
+    });
+    P_HEDGES.forEach(function (h, i) {
+      var g = svg('g', {}, layer);
+      pic(g, h[0], h[1], 861, h[2], 46); pic(g, h[0] + '-n', h[1], 861, h[2], 46, true);
+      sway(g, '50% 100%', 1.3, 6200 + rand(i + 80) * 2400, i + 90);
+    });
+  }
+  // the clouds drift slowly across the sky, behind the city and the trees: [drawing, x, y, size, weather] in garden
+  // units (x, y = the cloud's middle). Weather 0 = always there, 1 = also when partly cloudy, 2 = also when overcast.
+  var P_CLOUDS = [[1, 1110, 92, 1.25, 0], [2, 430, 236, 1, 0], [3, 760, 146, 0.8, 0], [4, 985, 292, 0.9, 0], [5, 612, 338, 0.62, 0],
+    [6, 205, 112, 0.78, 0], [7, 1460, 168, 0.85, 0], [8, 868, 392, 0.5, 0], [1, 1322, 326, 0.56, 0], [2, 118, 300, 0.6, 0],
+    [3, 1580, 58, 0.7, 0], [4, 560, 70, 0.55, 0], [5, 300, 46, 0.6, 0], [7, 1400, 60, 0.62, 0],
+    [5, 300, 180, 1.1, 1], [6, 1240, 230, 1.15, 1], [7, 690, 262, 0.95, 1], [8, 1520, 290, 0.8, 1],
+    [1, 60, 210, 1.2, 2], [3, 920, 205, 1.3, 2], [6, 1390, 110, 1.2, 2], [2, 480, 140, 1.25, 2], [4, 1640, 250, 1.1, 2], [8, 820, 330, 0.9, 2]];
+  var CLOUD_X = -110, CLOUD_Y = -72, CLOUD_W = 220, CLOUD_H = 116;   // one drawing at size 1 (tools/draw_garden.py CLOUD_VB)
+  function photoClouds() {
+    var box = $('campus-clouds');
+    if (P.clouds || !box) return;
+    P.clouds = true;
+    var still = reduceMotion && reduceMotion.matches;
+    P_CLOUDS.forEach(function (c) {
+      var s = c[3], w = CLOUD_W * s, left = c[1] + CLOUD_X * s, im = document.createElement('img');
+      im.className = 'campus-cloud' + (c[4] ? ' more' + c[4] : ''); im.alt = '';
+      im.style.setProperty('left', (-w / G_W * 100).toFixed(3) + '%');   // it starts just off the left edge...
+      im.style.setProperty('top', ((c[2] + CLOUD_Y * s) / G_H * 100).toFixed(3) + '%');
+      im.style.setProperty('width', (w / G_W * 100).toFixed(3) + '%');
+      im.style.setProperty('height', (CLOUD_H * s / G_H * 100).toFixed(3) + '%');
+      im.src = '/static/hq/vec/cloud' + c[0] + '.svg' + VQ;
+      box.appendChild(im);
+      var span = (G_W + w) / w * 100, phase = (left + w) / (G_W + w);   // ...and ends just past the right one (% of its own width)
+      if (still || !im.animate) { im.style.setProperty('transform', 'translateX(' + (span * phase).toFixed(2) + '%)'); return; }
+      var dur = (G_W + w) / (1 + 2.2 * s) * 1000;   // a few garden units a second: slow, the near (bigger) clouds a little faster
+      var a = im.animate([{ transform: 'translateX(0%)' }, { transform: 'translateX(' + span.toFixed(2) + '%)' }], { duration: dur, iterations: Infinity });
+      a.currentTime = phase * dur;   // each one starts where the drawing put it
+    });
+  }
+  // now and then an aeroplane crosses the sky high above the city, a different colour each time (tools/draw_planes.py)
+  var PLANE_Y = -30, PLANE_W = 356, PLANE_H = 52, PLANE_LEN = 100, P_PLANES = 6;
+  function photoPlanes() {
+    var box = $('campus-planes');
+    if (P.planes || !box || (reduceMotion && reduceMotion.matches)) return;
+    P.planes = true;
+    var last = 0, first = true;
+    var fly = function () {
+      setTimeout(fly, 35000 + Math.random() * 45000);
+      if (document.hidden || box.childNodes.length > 1 || /fog|storm/.test(P.wxKind || '')) { first = false; return; }
+      var k = 1 + Math.floor(Math.random() * P_PLANES); if (k === last) k = k % P_PLANES + 1; last = k;
+      var s = (56 + Math.random() * 28) / PLANE_LEN, w = PLANE_W * s, h = PLANE_H * s, y = 24 + Math.random() * 44;
+      var right = Math.random() < 0.5, night = (P.dark || 0) > 0.5, im = document.createElement('img');
+      im.className = 'campus-plane'; im.alt = '';
+      im.src = '/static/hq/vec/plane' + k + '-' + (night ? 'night' : 'day') + '.svg' + VQ;
+      im.style.setProperty('width', (w / G_W * 100).toFixed(3) + '%');
+      im.style.setProperty('height', (h / G_H * 100).toFixed(3) + '%');
+      im.style.setProperty('top', ((y + PLANE_Y * s) / G_H * 100).toFixed(3) + '%');
+      im.style.setProperty('left', (right ? -w / G_W * 100 : 100).toFixed(3) + '%');   // just off one edge
+      box.appendChild(im);
+      if (!im.animate) { box.removeChild(im); return; }
+      var span = (G_W + w) / w * 100 * (right ? 1 : -1), climb = (Math.random() - 0.5) * 30 / h * 100, flip = right ? '' : ' scaleX(-1)';
+      var dur = (G_W + w) / (24 + Math.random() * 10) * 1000;   // about a minute across
+      var a = im.animate([{ transform: 'translate(0%, 0%)' + flip }, { transform: 'translate(' + span.toFixed(2) + '%, ' + climb.toFixed(2) + '%)' + flip }], { duration: dur });
+      if (first) a.currentTime = dur * (0.2 + Math.random() * 0.4);   // the first one is already on its way when the page opens
+      first = false;
+      a.onfinish = function () { if (im.parentNode) im.parentNode.removeChild(im); };
+    };
+    setTimeout(fly, 1500);
+  }
+  function cloudLook() {   // the clouds dim with the evening and turn grey under an overcast sky
+    var c = $('campus-clouds'); if (!c) return;
+    var d = P.dark || 0, k = P.wxKind || 'clear', grey = /cloudy|fog|rain|drizzle|storm|snow/.test(k);
+    var b = (1 - d * 0.78) * (k === 'storm' ? 0.72 : grey ? 0.88 : 1), sat = (1 - d * 0.5) * (grey ? 0.55 : 1);
+    c.style.setProperty('filter', b > 0.995 && sat > 0.995 ? 'none' : 'brightness(' + b.toFixed(3) + ') saturate(' + sat.toFixed(3) + ')');
+    c.style.setProperty('opacity', (1 - d * 0.62).toFixed(3));
+  }
   function photoTrees() {   // the two front trees sway very gently
     if (P.swaying || (reduceMotion && reduceMotion.matches)) return;
     P.swaying = true;
@@ -2126,8 +2253,9 @@
     var ceo = P.units.ceo;
     if (ceo) {
       setClass(ceo.g, 'p-unit ' + (live ? 'away' : 'on_duty'));
-      pTag(ceo, live ? 'You \u00b7 In a meeting' : 'You (' + ownerName() + ')');
-      setText(ceo.title, 'You (' + ownerName() + ')');
+      var nm = ownerName(), named = nm !== 'CEO';   // the CEO's own name (OWNER_NAME) goes on the tag
+      pTag(ceo, named ? nm + ' \u00b7 ' + (live ? 'In a meeting' : 'CEO') : (live ? 'You \u00b7 In a meeting' : 'You (CEO)'));
+      setText(ceo.title, named ? nm + ' (CEO)' : 'You (CEO)');
       pMove(ceo, live ? { x: 700, y: 352 } : null);
     }
     if (!P.joinTag) {
@@ -2142,14 +2270,17 @@
     if (!P.night) return;
     if (!P.lit) {   // the first time: no fade at all, the page opens already at today's real light
       P.lit = true;
-      [P.night, $('campus-night'), document.body].forEach(function (e) {
+      [P.night, $('campus-night'), $('campus-sky-night'), $('campus-clouds'), document.body].concat(P.greenNight || []).forEach(function (e) {
         if (!e) return; e.style.setProperty('transition', 'none');
         setTimeout(function () { e.style.removeProperty('transition'); }, 150);
       });
     }
     P.night.style.setProperty('opacity', String(dark));
+    (P.greenNight || []).forEach(function (im) { im.style.setProperty('opacity', String(dark)); });
     var cn = $('campus-night'); if (cn) cn.style.setProperty('opacity', String(dark));
+    var sn = $('campus-sky-night'); if (sn) sn.style.setProperty('opacity', String(dark));
     P.dark = dark;
+    cloudLook();
     if (P.lamps) P.lamps.style.setProperty('opacity', String(Math.max(0, dark - 0.2) * 0.9));
     ['tree-l', 'tree-r'].forEach(function (id) { var t = $(id); if (t) t.style.setProperty('filter', 'brightness(' + (1 - dark * 0.62).toFixed(2) + ') saturate(' + (1 - dark * 0.3).toFixed(2) + ')'); });
     document.documentElement.style.setProperty('--photo-bg', blend('#e6e1d7', '#06080d', dark));
@@ -2400,8 +2531,12 @@
     P.wxKind = kind;
     var old = $('campus-wx'); if (old) old.parentNode.removeChild(old);
     var lay = document.createElement('div'); lay.id = 'campus-wx'; lay.className = 'campus-wx'; document.body.appendChild(lay);
-    var day = document.querySelector('.campus-day');
-    if (day) day.style.setProperty('filter', kind === 'cloudy' || kind === 'fog' || kind === 'rain' || kind === 'drizzle' || kind === 'storm' ? 'saturate(0.75) brightness(0.86)' : kind === 'partly' ? 'brightness(0.95)' : 'none');
+    var grey = kind === 'cloudy' || kind === 'fog' || kind === 'rain' || kind === 'drizzle' || kind === 'storm' || kind === 'snow';
+    var look = grey ? 'saturate(0.75) brightness(0.86)' : kind === 'partly' ? 'brightness(0.95)' : 'none';
+    [document.querySelector('.campus-day'), document.querySelector('.campus-sky')].forEach(function (e) { if (e) e.style.setProperty('filter', look); });
+    var cl = $('campus-clouds');
+    if (cl) { cl.classList.toggle('more1', kind !== 'clear'); cl.classList.toggle('more2', grey); }   // more clouds on a cloudy day
+    cloudLook();
     if (reduceMotion && reduceMotion.matches) return;
     var wet = kind === 'rain' || kind === 'drizzle' || kind === 'storm';
     if (kind === 'fog' || wet) { var f = document.createElement('div'); f.className = 'wx-veil' + (kind === 'fog' ? ' fog' : ''); lay.appendChild(f); }
