@@ -7,6 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pa.config import Settings
+from pa.llm.gateway import NOT_CONFIGURED
+from pa.llm.types import NotConfigured
 from pa.memory import Memory
 from pa.office import Office
 from pa.web import create_app
@@ -17,9 +19,9 @@ PIN = "24681357"
 
 
 def make_client(pin=PIN, on_render=False, brain_cls=FakeBrain, voice=None):
-    settings = Settings(app_pin=pin, session_secret="s", on_render=on_render)
+    settings = Settings(app_pin=pin, session_secret="s", on_render=on_render, database_url="sqlite://")
 
-    def factory(system_prompt, team_activity):
+    def factory(system_prompt, team_activity, agent):
         return brain_cls(system_prompt)
 
     http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
@@ -29,7 +31,7 @@ def make_client(pin=PIN, on_render=False, brain_cls=FakeBrain, voice=None):
 
 
 def login(client):
-    r = client.post("/api/login", json={"pin": PIN})
+    r = client.post("/api/login", json={"password": PIN})
     assert r.status_code == 200, r.text
 
 
@@ -48,8 +50,8 @@ def test_everything_needs_the_pin():
     client, _ = make_client()
     assert client.get("/api/state").status_code == 401
     assert client.post("/api/agents/pa/chat", json={"text": "hi"}).status_code == 401
-    bad = client.post("/api/login", json={"pin": "1111"})
-    assert bad.status_code == 401 and "Wrong PIN" in bad.json()["detail"]
+    bad = client.post("/api/login", json={"password": "1111"})
+    assert bad.status_code == 401 and "Wrong password" in bad.json()["detail"]
     login(client)
     state = client.get("/api/state").json()
     assert {a["id"] for a in state["agents"]} >= {"pa", "watchman", "incident", "tester", "developer", "support"}
@@ -62,7 +64,7 @@ def test_everything_needs_the_pin():
 def test_render_without_pin_stays_closed():
     client, _ = make_client(pin="", on_render=True)
     assert client.get("/api/state").status_code == 503
-    assert client.post("/api/login", json={"pin": ""}).status_code == 503
+    assert client.post("/api/login", json={"password": ""}).status_code == 503
     assert client.get("/api/session").json()["misconfigured"] is True
 
 
@@ -80,14 +82,14 @@ def test_chat_with_an_agent_and_an_inactive_one():
     assert off.status_code == 400 and "isn't on duty" in off.json()["detail"]
 
 
-def test_missing_claude_key_gives_a_clear_message():
+def test_missing_ai_key_gives_a_clear_message():
     class NoKey(FakeBrain):
         def reply(self, history, text, voice=False):
-            raise TypeError('Could not resolve authentication method. Expected one of api_key, auth_token')
+            raise NotConfigured(NOT_CONFIGURED)
     client, _ = make_client(brain_cls=NoKey)
     login(client)
     r = client.post("/api/agents/pa/chat", json={"text": "hi"})
-    assert r.status_code == 503 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+    assert r.status_code == 503 and "GEMINI_API_KEY" in r.json()["detail"]
 
 
 def test_meeting_room_round_trip_with_tasks():

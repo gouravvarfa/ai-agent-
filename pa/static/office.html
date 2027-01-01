@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6fa">
+  <meta name="color-scheme" content="light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Agent Office">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <title>Agent Office</title>
+  <link rel="preload" as="image" href="/static/hq/vec/building-day.svg?v=79" fetchpriority="high">
+  <link rel="preload" as="image" href="/static/hq/vec/garden-day.svg?v=79" fetchpriority="high">
+  <link rel="preload" as="image" href="/static/hq/vec/building-night.svg?v=79" fetchpriority="high">
+  <link rel="preload" as="image" href="/static/hq/vec/garden-night.svg?v=79" fetchpriority="high">
+  <link rel="stylesheet" href="/static/app.css?v=79">
+  <script src="/static/app.js?v=79" defer></script>
+</head>
+<body>
+<!-- Portrait drawings of every person, drawn once by app.js and reused everywhere. -->
+<svg id="sprite" class="sprite" aria-hidden="true" focusable="false"></svg>
+
+<!-- ============ App ============ -->
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AO</span>
+      <div class="brand-text"><strong>Agent Office</strong><small>AI Agent Company</small></div>
+    </div>
+    <div class="top-actions">
+      <div class="wx-chip" id="wx-chip" hidden><svg id="wx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg><div><b id="wx-temp"></b><span id="wx-text"></span></div></div>
+      <div class="clock" id="clock" aria-label="Current time (IST)"><b>--:--:--</b><span>IST</span></div>
+      <button id="btn-meeting" class="btn primary" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>
+        <span id="btn-meeting-label">Start meeting</span>
+      </button>
+      <button id="btn-logout" class="icon-btn" type="button" title="Logout" aria-label="Logout">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- the hidden roof-sign menu (long-press or right-click the "Agent Office" sign) and a small sheet for its lists -->
+  <div id="roof-menu" class="roof-menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-act="team">Full team list</button>
+    <button type="button" role="menuitem" data-act="meetings">Past meetings</button>
+    <button type="button" role="menuitem" data-act="logout">Logout</button>
+  </div>
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="sheet-head"><h3 id="sheet-title"></h3><button id="sheet-close" class="icon-btn" type="button" aria-label="Close">&times;</button></div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+  <div class="campus" aria-hidden="true"><div class="campus-sky"></div><div id="campus-sky-night" class="campus-sky night"></div><div id="campus-clouds" class="campus-clouds"></div><div id="campus-planes" class="campus-planes"></div><div class="campus-day"></div><div id="campus-night" class="campus-night"></div><img id="tree-l" class="campus-tree" src="/static/hq/vec/tree-l.svg?v=79" alt=""><img id="tree-r" class="campus-tree" src="/static/hq/vec/tree-r.svg?v=79" alt=""><div id="campus-road" class="campus-road"></div></div>
+  <main class="page">
+    <div class="page-head">
+      <div class="page-title">
+        <h1 id="greet">Welcome</h1>
+        <p id="page-sub">Opening the office…</p>
+      </div>
+      <button id="ai-status" class="status-pill" type="button" hidden
+              title="Chat and meetings with the agents start once an AI key is added on the server">
+        <span class="status-dot" aria-hidden="true"></span><span>AI key pending</span>
+      </button>
+    </div>
+
+    <div class="banners" id="banners"></div>
+
+    <div class="stage">
+    <div class="card office-card">
+      <div class="card-head">
+        <div>
+          <h2>Office</h2>
+          <p class="card-sub">Click any agent to chat · Click the Meeting Room to start a meeting</p>
+        </div>
+        <div class="legend" aria-label="Colour key">
+          <span><i class="dot on_duty"></i>On duty</span>
+          <span><i class="dot working"></i>Working</span>
+          <span><i class="dot warning"></i>Needs attention</span>
+          <span><i class="dot alert"></i>Problem</span>
+          <span><i class="dot off"></i>Joining soon</span>
+        </div>
+      </div>
+      <div class="office" id="office"></div>
+      <p class="office-hint" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+        Swipe sideways to see the whole office
+      </p>
+    </div>
+
+    <div class="team-side">
+    <div class="section-head">
+      <div>
+        <h2>Team</h2>
+        <p id="team-sub">The team is arriving…</p>
+      </div>
+    </div>
+    <div class="team-grid" id="team-grid"></div>
+    </div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ Agent drawer ============ -->
+<div id="scrim" class="scrim hidden"></div>
+<aside id="drawer" class="drawer hidden" aria-hidden="true" aria-labelledby="d-name">
+  <div class="drawer-head">
+    <div class="pf pf-lg" id="d-avatar"></div>
+    <div class="grow">
+      <h3 id="d-name"></h3>
+      <div class="d-title" id="d-title"></div>
+    </div>
+    <span class="chip" id="d-status"></span>
+    <button class="icon-btn" id="d-close" type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+  <div class="drawer-info">
+    <p class="duty" id="d-duty"></p>
+    <div class="mini-stats">
+      <div class="mini-stat"><span>Last check</span><b id="d-last">-</b></div>
+      <div class="mini-stat"><span>Checks</span><b id="d-checks">-</b></div>
+      <div class="mini-stat"><span>Next check</span><b id="d-next">-</b></div>
+    </div>
+    <h4>Right now</h4>
+    <div class="now-note" id="d-bubble"></div>
+    <h4>Recent activity</h4>
+    <ul class="feed small" id="d-feed"></ul>
+  </div>
+  <div class="chat" id="d-chat">
+    <div class="chat-head"><h4 id="d-chat-title">Chat</h4><button class="btn ghost small" id="d-reset" type="button">New chat</button></div>
+    <div class="chat-log" id="d-log"></div>
+    <form class="chat-form" id="d-form" autocomplete="off">
+      <input type="text" id="d-input" maxlength="4000" placeholder="Ask something…" aria-label="Question">
+      <button class="btn primary" type="submit">Send</button>
+    </form>
+  </div>
+</aside>
+
+<!-- ============ Meeting room ============ -->
+<section id="meeting" class="meeting hidden" aria-label="Meeting Room">
+  <header class="meet-top">
+    <div class="meet-left">
+      <span class="meet-ic" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>
+      </span>
+      <div class="meet-name"><strong>Meeting Room</strong><small>Just you and your PA</small></div>
+    </div>
+    <div class="meet-center"><span class="rec">LIVE</span><span class="timer" id="meet-timer">00:00</span></div>
+    <div class="meet-right">
+      <span class="mode-chip" id="meet-mode"></span>
+      <button class="btn small" id="btn-minimize" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        View office
+      </button>
+    </div>
+  </header>
+
+  <div class="meet-body">
+    <div class="meet-stage">
+      <div class="tile" id="tile-pa">
+        <div class="tile-state" id="pa-state">Ready</div>
+        <div class="tile-center">
+          <div class="tile-pf" id="pa-portrait"></div>
+          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
+        <div class="tile-label"><span class="dot on_duty"></span><span id="pa-label">PA · Personal Assistant</span></div>
+      </div>
+      <div class="tile me" id="tile-me">
+        <div class="tile-state" id="me-state">Mic off</div>
+        <div class="tile-center">
+          <div class="tile-pf" id="me-portrait"></div>
+          <div class="meter" aria-hidden="true"><span id="mic-level"></span></div>
+        </div>
+        <div class="tile-label" id="me-label">You (CEO)</div>
+      </div>
+    </div>
+
+    <aside class="meet-side" aria-label="Conversation">
+      <div class="side-head"><h3>Conversation</h3><span class="count" id="cap-count">0</span></div>
+      <div class="captions" id="captions" aria-live="polite"></div>
+      <form class="meet-text" id="meet-form" autocomplete="off">
+        <input type="text" id="meet-input" maxlength="4000" placeholder="Type here and press Enter…" aria-label="Type in the meeting">
+        <button class="btn primary" type="submit">Send</button>
+      </form>
+    </aside>
+
+    <div class="meet-controls">
+      <p class="meet-hint" id="meet-hint" aria-live="polite"></p>
+      <div class="controls">
+        <label class="switch" title="The mic turns on by itself after every reply">
+          <input type="checkbox" id="auto-listen" checked>
+          <span class="track" aria-hidden="true"></span>
+          <span>Hands-free</span>
+        </label>
+        <button class="round mic" id="btn-mic" type="button" title="Speak" aria-label="Mic">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+        </button>
+        <button class="end-btn" id="btn-end" type="button" title="End the meeting">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 13.3a16 16 0 0 0 3.4 2.6l1.3-1.3a1.5 1.5 0 0 1 1.6-.4 10 10 0 0 0 3 .6A1.5 1.5 0 0 1 21.5 16v3a1.5 1.5 0 0 1-1.6 1.5A18 18 0 0 1 3.5 4.1 1.5 1.5 0 0 1 5 2.5h3a1.5 1.5 0 0 1 1.5 1.5 10 10 0 0 0 .6 3 1.5 1.5 0 0 1-.4 1.6L8.4 9.9"/><path d="M22 2 2 22"/></svg>
+          <span>End meeting</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Meeting summary ============ -->
+<div id="summary" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
+  <div class="modal-card">
+    <h3 id="summary-title">Meeting ended</h3>
+    <p class="summary" id="summary-text"></p>
+    <h4 class="muted" id="summary-tasks-title">New tasks</h4>
+    <ul class="tasks" id="summary-tasks"></ul>
+    <div class="modal-actions">
+      <button class="btn" id="btn-discard" type="button">No, discard</button>
+      <button class="btn primary" id="btn-save" type="button">Yes, save the tasks</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+</body>
+</html>

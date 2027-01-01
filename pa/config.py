@@ -28,13 +28,30 @@ def load_dotenv(path: Path) -> None:
 @dataclass(frozen=True)
 class Settings:
     app_pin: str = ""
+    office_password_hash: str = ""  # replaces app_pin once it is set
+    chat_password_hash: str = ""
     session_secret: str = ""
+    database_url: str = ""  # empty: the SQLite file at db_path
     owner_name: str = "Yogesh Septa"
     on_render: bool = False
+    public_url: str = ""  # this server's own address, for the chat's live connection
     scanner_base_url: str = "https://stockscanner-efea.onrender.com"
     eod_json_url: str = "https://raw.githubusercontent.com/gouravvarfa/stockscanner/main/frontend/public/eod/one_red.json"
     site_url: str = "https://a-group-scanner.vercel.app"
     github_repo: str = "gouravvarfa/stockscanner"
+    # the agents' AI (pa/llm): which providers, in which order; one without its key is skipped
+    llm_providers: str = "gemini,groq,ollama,claude"
+    llm_agent_routes: str = ""      # "developer=groq, pa=gemini": the provider an agent asks first
+    gemini_api_key: str = ""
+    gemini_models: str = "gemini-3.8-flash,gemini-3.5-flash-lite"
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    groq_api_key: str = ""
+    groq_models: str = "openai/gpt-oss-120b,openai/gpt-oss-20b"
+    groq_base_url: str = "https://api.groq.com/openai/v1"
+    ollama_model: str = ""          # empty: Ollama isn't used
+    ollama_base_url: str = "http://127.0.0.1:11434/v1"
+    ollama_api_key: str = ""        # only for Ollama's cloud
+    claude_enabled: bool = False    # True when a Claude key (or CLAUDE_LOGIN=1) is set
     claude_model: str = "claude-opus-5-5"
     claude_effort: str = "low"
     sarvam_api_key: str = ""
@@ -57,7 +74,9 @@ class Settings:
 
     @property
     def ai_configured(self) -> bool:
-        return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+        chosen = {n.strip() for n in self.llm_providers.split(",")}
+        return bool(chosen & {name for name, on in (("gemini", self.gemini_api_key), ("groq", self.groq_api_key),
+                                                    ("ollama", self.ollama_model), ("claude", self.claude_enabled)) if on})
 
 
 def _float(value: str | None, default: float) -> float:
@@ -73,14 +92,30 @@ def get_settings() -> Settings:
     d = Settings()
     return Settings(
         app_pin=env("APP_PIN", "").strip(),
+        office_password_hash=env("OFFICE_PASSWORD_HASH", "").strip(),
+        chat_password_hash=env("CHAT_PASSWORD_HASH", "").strip(),
         session_secret=env("SESSION_SECRET", "").strip(),
+        database_url=env("DATABASE_URL", "").strip(),
         # "CEO" was the old placeholder (it may still be set on Render): treat it as no name, so the real one shows
         owner_name=(lambda v: d.owner_name if v.upper() in ("", "CEO") else v)(env("OWNER_NAME", d.owner_name).strip()),
         on_render=bool(env("RENDER")),  # Render sets RENDER=true on every service
+        public_url=env("RENDER_EXTERNAL_URL", "").strip().rstrip("/"),  # Render sets this too
         scanner_base_url=env("SCANNER_BASE_URL", d.scanner_base_url).strip().rstrip("/"),
         eod_json_url=env("EOD_JSON_URL", d.eod_json_url).strip(),
         site_url=env("SITE_URL", d.site_url).strip(),
         github_repo=env("GITHUB_REPO", d.github_repo).strip(),
+        llm_providers=env("LLM_PROVIDERS", "").strip().lower() or d.llm_providers,
+        llm_agent_routes=env("LLM_AGENT_ROUTES", "").strip().lower(),
+        gemini_api_key=env("GEMINI_API_KEY", "").strip(),
+        gemini_models=env("GEMINI_MODELS", "").strip() or d.gemini_models,
+        gemini_base_url=env("GEMINI_BASE_URL", "").strip() or d.gemini_base_url,
+        groq_api_key=env("GROQ_API_KEY", "").strip(),
+        groq_models=env("GROQ_MODELS", "").strip() or d.groq_models,
+        groq_base_url=env("GROQ_BASE_URL", "").strip() or d.groq_base_url,
+        ollama_model=env("OLLAMA_MODEL", "").strip(),
+        ollama_base_url=env("OLLAMA_BASE_URL", "").strip() or d.ollama_base_url,
+        ollama_api_key=env("OLLAMA_API_KEY", "").strip(),
+        claude_enabled=bool(env("ANTHROPIC_API_KEY") or env("ANTHROPIC_AUTH_TOKEN") or env("CLAUDE_LOGIN") == "1"),
         claude_model=env("CLAUDE_MODEL", d.claude_model).strip(),
         claude_effort=env("CLAUDE_EFFORT", d.claude_effort).strip(),
         sarvam_api_key=env("SARVAM_API_KEY", "").strip(),

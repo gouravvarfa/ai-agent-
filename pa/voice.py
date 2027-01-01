@@ -5,6 +5,8 @@ import base64
 
 import httpx
 
+from .net import tls
+
 STT_URL = "https://api.sarvam.ai/speech-to-text"
 TTS_URL = "https://api.sarvam.ai/text-to-speech"
 STT_MAX_SECONDS = 30   # Sarvam's REST limit; longer audio needs the batch API
@@ -30,7 +32,7 @@ class SarvamVoice:
         self.stt_model, self.stt_mode = stt_model, stt_mode
         self.tts_model, self.tts_speaker, self.tts_language = tts_model, tts_speaker, tts_language
         self._http = httpx.Client(
-            timeout=timeout, transport=transport, headers={"api-subscription-key": api_key}
+            timeout=timeout, transport=transport, headers={"api-subscription-key": api_key}, verify=tls()
         )
 
     def transcribe(self, audio: bytes, filename: str = "voice.wav", content_type: str = "audio/wav") -> str:

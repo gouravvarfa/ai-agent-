@@ -12,18 +12,27 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import anthropic
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .auth import COOKIE, SESSION_SECONDS, Auth
+from . import registry
+from .auth import COOKIE, SESSION_SECONDS, Auth, Identity
 from .brain import PABrain
+from .chat import routes as chat_routes
+from .chat.responder import TeamResponder
+from .chat.service import ChatService, deliver_waiting
+from .chat.ws import Hub
 from .config import Settings, get_settings
+from .db import open_database
+from .llm.gateway import Gateway
+from .llm.setup import build_gateway
+from .llm.types import AllFailed, NotConfigured
 from .market import load_holidays
 from .meeting import MeetingError
 from .memory import Memory
+from .models import AppSetting
 from .office import Office, OfficeError
 from .scanner import ScannerClient
 from .voice import STT_MAX_SECONDS, SarvamVoice, VoiceError
@@ -36,8 +45,12 @@ CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; 
        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-class PinIn(BaseModel):
-    pin: str = Field(max_length=64)
+NO_PASSWORD = "No password is set. Add OFFICE_PASSWORD_HASH in the Environment settings on Render."
+PAGES = {"/": "index.html", "/office": "office.html", "/chat": "chat.html"}  # vercel.json serves the same three
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(max_length=64)
 
 
 class TextIn(BaseModel):
@@ -54,26 +67,13 @@ class ConfirmIn(BaseModel):
 
 
 def friendly_error(exc: Exception) -> tuple[int, str]:
-    """Turn an AI/voice failure into a short Hinglish message for the screen."""
+    """Turn an AI/voice failure into a short message for the screen."""
     if isinstance(exc, (OfficeError, MeetingError)):
         return 400, str(exc)
     if isinstance(exc, VoiceError):
         return 502, "The voice service (Sarvam) had a problem. Try again in a moment, or type instead."
-    if isinstance(exc, TypeError) and "authentication" in str(exc).lower():
-        return 503, ("The Claude API key isn't set yet. Add ANTHROPIC_API_KEY to .env on the laptop, or to the "
-                     "Environment settings on Render.")
-    if isinstance(exc, anthropic.AuthenticationError):
-        return 503, "The Claude API key is wrong or has been turned off. Please add a new key."
-    if isinstance(exc, anthropic.PermissionDeniedError):
-        return 503, "The Claude account has a permission problem. Please check console.anthropic.com."
-    if isinstance(exc, anthropic.RateLimitError):
-        return 503, "Claude is busy right now. Please try again in a minute."
-    if isinstance(exc, anthropic.APIConnectionError):
-        return 503, "Couldn't connect to Claude. Please check the internet."
-    if isinstance(exc, anthropic.BadRequestError) and "credit" in str(exc).lower():
-        return 503, "The Claude account is out of credits. Add credits under Billing at console.anthropic.com."
-    if isinstance(exc, anthropic.APIStatusError):
-        return 502, "Claude ran into a problem. Please try again in a moment."
+    if isinstance(exc, (NotConfigured, AllFailed)):
+        return 503, str(exc)   # written for the user by the gateway
     log.exception("unexpected error", exc_info=exc)
     return 500, "Something went wrong. Please try again."
 
@@ -88,36 +88,46 @@ def _call(fn, *args, **kwargs) -> Any:
         raise HTTPException(status, message) from None
 
 
-def build_office(settings: Settings) -> Office:
+def build_office(settings: Settings, gateway: Gateway) -> Office:
     scanner = ScannerClient(
         settings.scanner_base_url, settings.eod_json_url, load_holidays(settings.holidays_path),
         timeout=settings.http_timeout, cache_seconds=settings.status_cache_seconds,
     )
     memory = Memory(settings.db_path)
 
-    def brain_factory(system_prompt: str, team_activity) -> PABrain:
-        return PABrain(scanner, memory, model=settings.claude_model, effort=settings.claude_effort,
-                       system_prompt=system_prompt, team_activity=team_activity)
+    def brain_factory(system_prompt: str, team_activity, agent: str) -> PABrain:
+        return PABrain(scanner, memory, gateway, system_prompt, team_activity, agent)
 
     return Office(settings, scanner, memory, brain_factory)
 
 
 def create_app(settings: Settings | None = None, office: Office | None = None, voice: Any = None,
-               start_agents: bool = True) -> FastAPI:
+               start_agents: bool = True, gateway: Gateway | None = None) -> FastAPI:
     settings = settings or get_settings()
-    office = office or build_office(settings)
+    gateway = gateway or build_gateway(settings)
+    office = office or build_office(settings, gateway)
     if voice is None and settings.voice_enabled:
         voice = SarvamVoice(settings.sarvam_api_key, settings.sarvam_stt_model, settings.sarvam_stt_mode,
                             settings.sarvam_tts_model, settings.sarvam_tts_speaker,
                             tts_language=settings.sarvam_tts_language)
-    auth = Auth(settings.app_pin, settings.session_secret, settings.on_render)
+    db = open_database(settings)
+    with db.begin() as session_db:
+        registry.sync(session_db, settings.owner_name)
+        session_db.flush()
+        deliver_waiting(session_db)
+        saved = session_db.get(AppSetting, chat_routes.PREFERRED)
+        if saved and saved.value in {r.provider.name for r in gateway.routes}:
+            gateway.preferred = saved.value
+    auth = Auth(db, settings.app_pin, settings.office_password_hash, settings.chat_password_hash,
+                settings.session_secret, settings.on_render)
     if auth.misconfigured:
-        log.error("APP_PIN is not set: the office stays locked on Render until it is")
+        log.error("No office password is set: everything stays locked on Render until it is")
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         task = asyncio.create_task(office.run()) if start_agents else None
         yield
+        app.state.chat.responder.close()
         if task:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -125,6 +135,11 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
 
     app = FastAPI(title="Agent Office", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.office = office
+    app.state.db = db
+    hub = Hub()
+    app.state.gateway = gateway
+    chat_service = app.state.chat = ChatService(db, hub.publish)
+    chat_service.responder = TeamResponder(chat_service, office, gateway)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -134,16 +149,28 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
-        if request.url.path.startswith("/api/") or request.url.path == "/":
+        if request.url.path.startswith("/api/") or request.url.path in PAGES:
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    def require(request: Request) -> None:
+    def client_ip(request: Request) -> str:
+        """Whose wrong passwords to count. On Render every visitor arrives through its proxy, so the
+        connection's own address is the same for everyone; the proxy names the visitor in a header. That
+        header can be faked, which is why Auth also limits the wrong passwords of all visitors together."""
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if settings.on_render else ""
+        return forwarded[:64] or (request.client.host if request.client else "?")
+
+    def require(request: Request, role: str = "office") -> Identity:
         if auth.misconfigured:
-            raise HTTPException(503, "APP_PIN is not set. Add APP_PIN in the Environment settings on Render.")
-        host = request.client.host if request.client else None
-        if not auth.allowed(request.cookies.get(COOKIE), host):
-            raise HTTPException(401, "Please log in with your PIN first.")
+            raise HTTPException(503, NO_PASSWORD)
+        if auth.open_locally(request.client.host if request.client else None):
+            return auth.local_identity(role)
+        who = auth.identify(request.cookies.get(COOKIE))
+        if who is None:
+            raise HTTPException(401, "Please log in first.")
+        if who.role != role:
+            raise HTTPException(403, f"This login doesn't open the {role}.")
+        return who
 
     def audio_b64(text: str, wanted: bool) -> str | None:
         if not (wanted and voice and text):
@@ -155,9 +182,12 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
             return None
 
     # ---- pages ---------------------------------------------------------------------
+    # The pages themselves hold no data: each one asks the API, and the API checks the login.
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC / "index.html", media_type="text/html")
+    @app.get("/office", include_in_schema=False)
+    @app.get("/chat", include_in_schema=False)
+    def page(request: Request) -> FileResponse:
+        return FileResponse(STATIC / PAGES[request.url.path], media_type="text/html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
@@ -172,31 +202,42 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
 
     @app.get("/api/session")
     def session(request: Request) -> dict:
-        host = request.client.host if request.client else None
+        local = auth.open_locally(request.client.host if request.client else None)
+        who = auth.identify(request.cookies.get(COOKIE))
         return {
-            "pin_required": auth.pin_required,
+            "password_required": auth.password_required,
             "misconfigured": auth.misconfigured,
-            "logged_in": auth.allowed(request.cookies.get(COOKIE), host),
+            "logged_in": local or who is not None,
+            "role": who.role if who else None,  # None with logged_in: no password is set, both apps are open here
         }
 
     @app.post("/api/login")
-    def login(body: PinIn, request: Request, response: Response) -> dict:
+    def login(body: PasswordIn, request: Request, response: Response) -> dict:
         if auth.misconfigured:
-            raise HTTPException(503, "APP_PIN is not set. Add APP_PIN in the Environment settings on Render.")
-        if not auth.pin_required:
-            return {"ok": True}
-        ok, message = auth.check_pin(body.pin.strip(), request.client.host if request.client else "?")
-        if not ok:
+            raise HTTPException(503, NO_PASSWORD)
+        if not auth.password_required:
+            return {"ok": True, "role": "office"}
+        role, message = auth.check_password(body.password.strip(), client_ip(request))
+        if role is None:
             raise HTTPException(401, message)
+        auth.end_session(request.cookies.get(COOKIE))
         secure = settings.on_render or request.url.scheme == "https"
-        response.set_cookie(COOKIE, auth.make_token(), max_age=SESSION_SECONDS, httponly=True,
+        response.set_cookie(COOKIE, auth.start_session(role), max_age=SESSION_SECONDS, httponly=True,
                             secure=secure, samesite="strict", path="/")
-        return {"ok": True}
+        return {"ok": True, "role": role}
 
     @app.post("/api/logout")
-    def logout(response: Response) -> dict:
+    def logout(request: Request, response: Response) -> dict:
+        who = auth.identify(request.cookies.get(COOKIE))
+        auth.end_session(request.cookies.get(COOKIE))
+        if who:
+            hub.close_session(who.session_id)
         response.delete_cookie(COOKIE, path="/")
         return {"ok": True}
+
+    # ---- chat system ---------------------------------------------------------------------
+    chat_routes.install(app, db, office, auth, hub, chat_service, gateway, require,
+                        ws_base=settings.public_url.replace("http", "ws", 1))
 
     # ---- office ------------------------------------------------------------------------
     @app.get("/api/state")

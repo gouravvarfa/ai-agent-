@@ -12,6 +12,7 @@ from typing import Any, Callable
 import httpx
 
 from .market import IST, is_market_open, last_trading_day, now_ist
+from .net import tls
 
 EOD_READY_AT = time(21, 45)  # both GitHub Actions EOD runs (19:15, 21:15 IST) should be done by now
 TICK_STALE_SECONDS = 120
@@ -52,7 +53,7 @@ class ScannerClient:
         self.holidays = holidays or set()
         self.cache_seconds = cache_seconds
         self.clock = clock
-        self._http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=True)
+        self._http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=True, verify=tls())
         self._cache: dict[str, tuple[float, CallResult]] = {}
 
     # ---- raw calls -------------------------------------------------------

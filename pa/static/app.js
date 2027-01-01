@@ -10,7 +10,6 @@
   var EXIT_MS = 180;  // must match the .closing animations in app.css
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var STATUS_LABEL = { on_duty: 'On duty', working: 'Working', warning: 'Needs attention', alert: 'Problem', off: 'Joining soon' };
-  var LOGIN_TEAM = ['pa', 'watchman', 'incident', 'developer', 'tester'];
   var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
   var S = {
@@ -439,7 +438,7 @@
     if (opts.form) { init.method = 'POST'; init.body = opts.form; }
     return fetch(path, init).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (data) {
-        if (res.status === 401 && path !== '/api/login') showLogin('');
+        if (res.status === 401 || res.status === 403) toLogin();
         if (!res.ok) {
           var msg = data && typeof data.detail === 'string' ? data.detail : ('Server error (' + res.status + '). Please try again.');
           var err = new Error(msg); err.status = res.status; throw err;
@@ -452,7 +451,7 @@
   }
 
   // ------------------------------------------------------------------ boot + login
-  // Auto update: the page knows which version it is (index.html loads app.js?v=N). Every 15 seconds it asks the
+  // Auto update: the page knows which version it is (office.html loads app.js?v=N). Every 15 seconds it asks the
   // server for version.json; when a newer one is live it reloads itself, but never during a meeting, an open
   // chat or while you are typing, and never more than once for the same version.
   var APP_VERSION = (function () {
@@ -481,29 +480,19 @@
     buildSprite();
     bindUI();
     api('/api/session').then(function (s) {
-      $('btn-logout').classList.toggle('hidden', !s.pin_required);
-      if (s.misconfigured) { showLogin('APP_PIN is not set on the server. Add APP_PIN in the Environment settings on Render.', true); return; }
-      if (s.logged_in) showApp(); else showLogin('');
-    }, function (err) { showLogin(err.message); });
+      $('btn-logout').classList.toggle('hidden', !s.password_required);
+      if (s.logged_in && s.role !== 'chat') showApp(); else toLogin();
+    }, toLogin);
     setInterval(tick, 1000);
     tick();
   }
 
-  function showLogin(message, lock) {
+  function toLogin() {   // the login is its own page; it also shows what is wrong when the server can't be reached
     stopPolling();
-    closeDrawer();
-    if (M.open) closeMeeting();
-    $('app').classList.add('hidden');
-    $('login').classList.remove('hidden');
-    var box = $('login-team');
-    if (!box.firstChild) for (var i = 0; i < LOGIN_TEAM.length; i++) box.appendChild(portrait(LOGIN_TEAM[i]));
-    $('login-error').textContent = message || '';
-    $('pin').disabled = !!lock;
-    if (!lock) setTimeout(function () { $('pin').focus(); }, 60);
+    location.replace('/' + location.search);
   }
 
   function showApp() {
-    $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
     if (PHOTO && !P.built) { buildPhoto(); renderSkeletons(); fitOffice(); }
     else if (!PHOTO && !S.built) { buildOffice(); renderSkeletons(); S.built = true; fitOffice(); }
@@ -511,16 +500,7 @@
     startPolling();
   }
 
-  function login(e) {
-    e.preventDefault();
-    var pin = $('pin').value.trim();
-    if (!pin) return;
-    $('login-error').textContent = '';
-    api('/api/login', { json: { pin: pin } }).then(function () { $('pin').value = ''; showApp(); },
-      function (err) { $('login-error').textContent = err.message; });
-  }
-
-  function logout() { api('/api/logout', { json: {} }).then(function () { showLogin(''); }, function () { showLogin(''); }); }
+  function logout() { api('/api/logout', { json: {} }).then(toLogin, function (err) { toast(err.message, true); }); }
 
   // ------------------------------------------------------------------ polling
   var refreshing = false;
@@ -4732,11 +4712,10 @@
 
   // ------------------------------------------------------------------ wiring
   function bindUI() {
-    $('login-form').addEventListener('submit', login);
     $('btn-logout').addEventListener('click', logout);
     $('btn-meeting').addEventListener('click', openMeeting);
     $('ai-status').addEventListener('click', function () {
-      toast('The Claude API key isn’t set yet. The agents keep running their checks; chat and meetings start once the key is added.');
+      toast('The agents’ AI isn’t set up yet. They keep running their checks; chat and meetings start once an AI key (Gemini is free) is added on the server.');
     });
     $('d-close').addEventListener('click', closeDrawer);
     $('scrim').addEventListener('click', closeDrawer);

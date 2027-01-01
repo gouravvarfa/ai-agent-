@@ -26,15 +26,23 @@ An agent that isn't working yet is never shown as working. What you see in the o
 .venv\Scripts\python run_office.py
 ```
 
-Then open **http://127.0.0.1:8000** in the browser. If `.env` has no `APP_PIN`, the app opens only on this computer.
+Then open **http://127.0.0.1:8000** in the browser. If `.env` has no password, the app opens only on this computer.
+
+### Two passwords, one login page
+
+The password you type decides what opens: the office password opens `/office`, the chat password opens `/chat`. Make a hash for each with `.venv\Scripts\python tools\hash_password.py` and put them in `OFFICE_PASSWORD_HASH` and `CHAT_PASSWORD_HASH`. The two passwords must be different. Until `OFFICE_PASSWORD_HASH` is set, the old `APP_PIN` opens the office.
+
+### The chat system (`/chat`)
+
+Direct chats and groups with the same agents that work in the office: live messages, history, search, @mentions, unread counts and ticks. One tick means saved, two mean every agent in the chat has it, blue means read. The agents answer with the same knowledge they have in the office. In a group the agent whose field it is answers; `@name` asks someone directly. On the website the live connection goes straight to the Render server, whose address is also in the `connect-src` line of `vercel.json`: change it there if the server moves.
 
 ## Putting it on Render (trial)
 
 1. The code must be in a **private** GitHub repo.
 2. In Render, click **New → Blueprint** and pick the repo. Render reads `render.yaml` by itself.
-3. Render asks for three values. Enter them only in Render, never in a chat or in the code:
-   - `APP_PIN`: the app's PIN (at least 8 digits)
-   - `ANTHROPIC_API_KEY`: console.anthropic.com → API Keys
+3. Render asks for these values. Enter them only in Render, never in a chat or in the code:
+   - `OFFICE_PASSWORD_HASH` and `CHAT_PASSWORD_HASH`: from `tools/hash_password.py` (or `APP_PIN` for the office only)
+   - `GEMINI_API_KEY`: from https://aistudio.google.com/apikey (free); `GROQ_API_KEY`: from https://console.groq.com/keys (free, optional); `ANTHROPIC_API_KEY`: optional and paid
    - `SARVAM_API_KEY`: dashboard.sarvam.ai (for the PA's voice)
 4. Once it's deployed, Render gives you a link (`https://agent-office-….onrender.com`). Open it on the iPad or phone and enter the PIN. In Safari, **Share → Add to Home Screen** makes it open like an app.
 
@@ -47,8 +55,7 @@ Then open **http://127.0.0.1:8000** in the browser. If `.env` has no `APP_PIN`, 
 
 All the settings are listed in [.env.example](.env.example). On the laptop they go in `.env`; on Render, in the Environment settings.
 
-- **Claude:** on Render an API key is required. On the laptop you can put `ANTHROPIC_API_KEY` in `.env`, or sign in with `ant auth login` if the `ant` CLI is installed. One thing to watch: if Claude Code ever says its `/login` is expiring, run `/login` first. Otherwise it can switch to this sign-in without asking, and the bill goes to that Console account.
-- **Model:** the default is Claude Opus 5.5 with `effort=low`, so answers come quickly. For cheaper and faster answers, set `CLAUDE_MODEL=claude-haiku-5-5`. If Claude declines to answer a question, the same question is retried on another model automatically (server-side fallback).
+- **The agents' AI:** Google Gemini (free) answers, and Groq (free) takes over when Gemini can't. Ollama on your own computer and Claude (paid) are optional. One key is enough. Everything about it is in [docs/AI_SETUP.md](docs/AI_SETUP.md).
 - **Voice:** with a Sarvam key, the Meeting Room uses Sarvam's voice in English (`SARVAM_TTS_LANGUAGE=en-IN`), and the PA starts listening by herself as soon as you finish speaking (hands-free). You can speak Hindi or English. Without the key, the browser's own voice is used.
 - **NSE holidays:** put the dates from the NSE website in `data/nse_holidays.txt`, so the Watchman treats those days as market holidays.
 

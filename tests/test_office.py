@@ -5,9 +5,11 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 
+from pa import registry
 from pa.auth import Auth
 from pa.brain import PABrain, build_system_prompt
 from pa.config import Settings
+from pa.db import open_database
 from pa.meeting import MeetingError, MeetingService
 from pa.memory import Memory
 from pa.office import Office, OfficeError
@@ -37,7 +39,7 @@ def make_office(snapshots=None, routes=None):
     scanner = NS(snapshot=lambda: snaps.pop(0) if len(snaps) > 1 else snaps[0])
     prompts = []
 
-    def factory(system_prompt, team_activity):
+    def factory(system_prompt, team_activity, agent):
         prompts.append(system_prompt)
         return FakeBrain(system_prompt)
 
@@ -160,13 +162,12 @@ def test_role_prompts_share_the_safety_rules():
         assert "can't restart, deploy or stop the scanner" in prompt and "[voice]" in prompt
 
 
-def test_team_activity_tool_is_offered_to_claude():
+def test_team_activity_tool_is_offered_to_the_ai():
     calls = []
-    fake = NS(beta=NS(messages=NS(create=lambda **kw: calls.append(kw) or NS(stop_reason="end_turn", content=[NS(type="text", text="ok")]))))
-    brain = PABrain(NS(snapshot=lambda: {}), Memory(":memory:"), model="claude-opus-5-5", client=fake,
-                    team_activity=lambda: {"agents": []})
+    gateway = NS(run=lambda system, messages, tools, *rest: calls.append(tools) or NS(text="ok"))
+    brain = PABrain(NS(snapshot=lambda: {}), Memory(":memory:"), gateway, team_activity=lambda: {"agents": []})
     brain.reply([], "team kaisi hai")
-    assert "get_team_activity" in [t["name"] for t in calls[0]["tools"]]
+    assert "get_team_activity" in [t["name"] for t in calls[0]]
 
 
 # ---------------------------------------------------------------- meeting
@@ -207,29 +208,37 @@ def test_failed_brief_leaves_no_half_meeting():
 
 
 # ---------------------------------------------------------------- PIN lock
+def pin_auth(pin, secret="", db=None, **kwargs):
+    if db is None:
+        db = open_database(Settings(database_url="sqlite://"))
+        with db.begin() as s:
+            registry.sync(s, "Owner")
+    return Auth(db, pin, secret=secret, **kwargs)
+
+
 def test_pin_lockout_and_unlock_after_window():
     now = [1000.0]
-    auth = Auth("24681357", "secret", clock=lambda: now[0])
+    auth = pin_auth("24681357", "secret", clock=lambda: now[0])
     for _ in range(5):
-        assert auth.check_pin("0000", "1.2.3.4")[0] is False
-    ok, msg = auth.check_pin("24681357", "1.2.3.4")
-    assert ok is False and "15 minute" in msg
+        assert auth.check_password("0000", "1.2.3.4")[0] is None
+    role, msg = auth.check_password("24681357", "1.2.3.4")
+    assert role is None and "15 minute" in msg
     now[0] += 16 * 60
-    assert auth.check_pin("24681357", "1.2.3.4") == (True, "")
+    assert auth.check_password("24681357", "1.2.3.4") == ("office", "")
 
 
 def test_session_token_expires_and_pin_change_logs_out():
     now = [5000.0]
-    auth = Auth("11112222", "secret", clock=lambda: now[0])
-    token = auth.make_token()
-    assert auth.token_valid(token) and not auth.token_valid(token + "x") and not auth.token_valid("junk")
-    assert not Auth("99998888", "secret", clock=lambda: now[0]).token_valid(token)
+    auth = pin_auth("11112222", "secret", clock=lambda: now[0])
+    token = auth.start_session("office")
+    assert auth.identify(token) and not auth.identify(token + "x") and not auth.identify("junk")
+    assert not pin_auth("99998888", "secret", db=auth.db, clock=lambda: now[0]).identify(token)
     now[0] += 8 * 24 * 3600
-    assert not auth.token_valid(token)
+    assert not auth.identify(token)
 
 
 def test_without_pin_only_this_computer_and_never_on_render():
-    local = Auth("", "")
-    assert local.allowed(None, "127.0.0.1") and not local.allowed(None, "49.36.1.2")
-    render = Auth("", "", on_render=True)
-    assert render.misconfigured and not render.allowed(None, "127.0.0.1")
+    local = pin_auth("")
+    assert local.open_locally("127.0.0.1") and not local.open_locally("49.36.1.2")
+    render = pin_auth("", on_render=True)
+    assert render.misconfigured and not render.open_locally("127.0.0.1")

@@ -11,9 +11,17 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
-      - key: APP_PIN
+      - key: APP_PIN   # the old office PIN: works until OFFICE_PASSWORD_HASH is set
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: OFFICE_PASSWORD_HASH   # make both hashes with: python tools/hash_password.py
+        sync: false
+      - key: CHAT_PASSWORD_HASH
+        sync: false
+      - key: GEMINI_API_KEY   # free: https://aistudio.google.com/apikey
+        sync: false
+      - key: GROQ_API_KEY   # free: https://console.groq.com/keys
+        sync: false
+      - key: ANTHROPIC_API_KEY   # optional and paid: Claude is only used if this is set
         sync: false
       - key: SARVAM_API_KEY
         sync: false

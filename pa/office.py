@@ -21,6 +21,7 @@ import httpx
 from .brain import build_system_prompt
 from .market import IST, now_ist
 from .meeting import MeetingService
+from .net import tls
 from .weather import Weather
 
 log = logging.getLogger(__name__)
@@ -106,11 +107,11 @@ def _key(text: str) -> str:
 
 class Office:
     def __init__(self, settings: Any, scanner: Any, memory: Any,
-                 brain_factory: Callable[[str, Callable[[], Any]], Any],
+                 brain_factory: Callable[[str, Callable[[], Any], str], Any],
                  http: httpx.Client | None = None, clock: Callable[[], datetime] = now_ist):
         self.settings, self.scanner, self.memory = settings, scanner, memory
         self.clock = clock
-        self.http = http or httpx.Client(timeout=10, follow_redirects=True)
+        self.http = http or httpx.Client(timeout=10, follow_redirects=True, verify=tls())
         self.lock = threading.Lock()
         self.agents = {a.id: AgentRuntime(a) for a in AGENTS}
         for a in self.agents.values():
@@ -154,7 +155,7 @@ class Office:
 
     def brain_for(self, agent_id: str) -> Any:
         if agent_id not in self._brains:
-            self._brains[agent_id] = self._brain_factory(build_system_prompt(ROLE_OF[agent_id]), self.team_activity)
+            self._brains[agent_id] = self._brain_factory(build_system_prompt(ROLE_OF[agent_id]), self.team_activity, agent_id)
         return self._brains[agent_id]
 
     # ---- Watchman + Incident Manager ----------------------------------------------
@@ -320,6 +321,10 @@ class Office:
             return self.brain_for(agent_id).reply(history, text)
         finally:
             agent.busy = None
+
+    def set_busy(self, agent_id: str, text: str | None) -> None:
+        """The chat system says when an agent is answering there, so the office shows it too."""
+        self.agents[agent_id].busy = text
 
     def reset_chat(self, agent_id: str) -> None:
         self.chats.pop(agent_id, None)

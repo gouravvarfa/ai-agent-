@@ -16,7 +16,7 @@ def main():
     vj = STATIC / 'version.json'
     old = str(json.loads(vj.read_text(encoding='utf-8'))['version'])
     new = str(int(old) + 1)
-    for name in ('index.html', 'app.css'):
+    for name in ('index.html', 'office.html', 'chat.html', 'app.css'):
         p = STATIC / name
         b = p.read_bytes()
         tag = ('?v=' + old).encode()

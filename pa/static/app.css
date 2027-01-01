@@ -1079,8 +1079,8 @@ html.photo .photo-office { -webkit-touch-callout: none; touch-action: pan-x pan-
 .campus { display: none; }
 html.photo .campus { display: block; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 html.photo .campus-day, html.photo .campus-night, html.photo .campus-sky { position: absolute; inset: 0; background-repeat: no-repeat; }
-html.photo .campus-sky { background-image: url("hq/vec/sky-day.svg?v=75"); }
-html.photo .campus-sky.night { background-image: url("hq/vec/sky-night.svg?v=75"); opacity: 0; transition: opacity 20s linear; }
+html.photo .campus-sky { background-image: url("hq/vec/sky-day.svg?v=79"); }
+html.photo .campus-sky.night { background-image: url("hq/vec/sky-night.svg?v=79"); opacity: 0; transition: opacity 20s linear; }
 /* the clouds drift slowly between the sky and the garden (app.js photoClouds); they dim at night (cloudLook) */
 html.photo .campus-clouds { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transition: opacity 20s linear, filter 20s linear; }
 html.photo .campus-cloud { position: absolute; max-width: none; }
@@ -1089,8 +1089,8 @@ html.photo .campus-planes { position: absolute; left: 0; top: 0; width: 100%; he
 html.photo .campus-plane { position: absolute; max-width: none; }
 html.photo .campus-cloud.more1, html.photo .campus-cloud.more2 { display: none; }
 html.photo .campus-clouds.more1 .campus-cloud.more1, html.photo .campus-clouds.more2 .campus-cloud.more2 { display: block; }
-html.photo .campus-day { background-image: url("hq/vec/garden-day.svg?v=75"); transition: opacity 20s linear; }
-html.photo .campus-night { background-image: url("hq/vec/garden-night.svg?v=75"); opacity: 0; transition: opacity 20s linear; }
+html.photo .campus-day { background-image: url("hq/vec/garden-day.svg?v=79"); transition: opacity 20s linear; }
+html.photo .campus-night { background-image: url("hq/vec/garden-night.svg?v=79"); opacity: 0; transition: opacity 20s linear; }
 html.photo .campus-tree { position: absolute; width: auto; transform-origin: 50% 100%; }
 html.photo .campus-road { position: absolute; inset: 0; z-index: 3; }
 html.photo .p-car-img { position: absolute; left: 0; width: auto; will-change: transform; }

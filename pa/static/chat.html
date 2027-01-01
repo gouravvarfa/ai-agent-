@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f7f8f8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Agent Chat">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <title>Agent Chat</title>
+  <link rel="stylesheet" href="/static/chat.css?v=79">
+  <script src="/static/chat.js?v=79" defer></script>
+</head>
+<body>
+<svg class="icons" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5Z"/><path d="M12.5 8.5v6M9.5 11.5h6"/></symbol>
+  <symbol id="i-group" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.5-3.5 3-5.5 6.5-5.5s6 2 6.5 5.5M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.6c2 .8 3.2 2.5 3.5 4.9"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.5h.01M12 12h.01M12 18.5h.01" stroke-width="3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5.5M11 5.5 4.5 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 12 3.5 4.5 21 12 3.5 19.5 4.5 12Zm0 0H12"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 18 12"><circle cx="9" cy="6" r="4.7"/><path d="M9 3.5V6l1.7 1"/></symbol>
+  <symbol id="i-tick" viewBox="0 0 18 12"><path d="m4.5 6.5 3 3 6-7"/></symbol>
+  <symbol id="i-ticks" viewBox="0 0 18 12"><path d="m1.5 6.5 3 3 6-7M8.5 9.5l6-7M7.3 8.3l1.2 1.2"/></symbol>
+</svg>
+
+<div id="app" class="app" data-view="list" hidden>
+  <!-- ============ left: conversations ============ -->
+  <aside class="side" aria-label="Conversations">
+    <header class="bar">
+      <button id="btn-me" class="me" type="button" title="Profile and settings"></button>
+      <h1>Chats</h1>
+      <button id="btn-new-chat" class="icon" type="button" title="New chat" aria-label="New chat"><svg><use href="#i-chat"/></svg></button>
+      <button id="btn-new-group" class="icon" type="button" title="New group" aria-label="New group"><svg><use href="#i-group"/></svg></button>
+      <button id="btn-menu" class="icon" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-more"/></svg></button>
+      <div id="menu" class="menu" role="menu" hidden>
+        <button type="button" role="menuitem" data-do="group">New group</button>
+        <button type="button" role="menuitem" data-do="settings">Settings</button>
+        <button type="button" role="menuitem" data-do="logout" id="menu-logout">Log out</button>
+      </div>
+    </header>
+    <div class="find">
+      <svg aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search" type="search" placeholder="Search chats and messages" aria-label="Search chats and messages" autocomplete="off" maxlength="100">
+    </div>
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-filter="unread" aria-pressed="false">Unread</button>
+      <button type="button" class="chip" data-filter="groups" aria-pressed="false">Groups</button>
+    </div>
+    <div id="list" class="list"></div>
+  </aside>
+
+  <!-- ============ middle: the open conversation ============ -->
+  <main class="main">
+    <section id="empty" class="empty">
+      <svg aria-hidden="true"><use href="#i-chat"/></svg>
+      <h2>Agent Chat</h2>
+      <p>Pick someone from your team to open a conversation, or start a group.</p>
+    </section>
+    <section id="room" class="room" hidden>
+      <header class="bar">
+        <button id="btn-back" class="icon back" type="button" title="Back" aria-label="Back to chats"><svg><use href="#i-back"/></svg></button>
+        <button id="who" class="who" type="button" title="Show details"></button>
+        <button id="btn-find" class="icon" type="button" title="Search in this chat" aria-label="Search in this chat"><svg><use href="#i-search"/></svg></button>
+        <button id="btn-info" class="icon" type="button" title="Details" aria-label="Details"><svg><use href="#i-info"/></svg></button>
+      </header>
+      <p id="offline" class="offline" role="status" hidden>Reconnecting…</p>
+      <div class="stage">
+        <div id="messages" class="messages" tabindex="0" role="log" aria-label="Messages"></div>
+        <button id="btn-stop" class="stop" type="button" hidden>Stop</button>
+        <button id="btn-down" class="down" type="button" aria-label="Go to the newest message" hidden><svg><use href="#i-down"/></svg><b hidden></b></button>
+      </div>
+      <form id="composer" class="composer">
+        <div id="mentions" class="mentions" role="listbox" aria-label="Mention someone" hidden></div>
+        <textarea id="text" rows="1" maxlength="4000" placeholder="Type a message" aria-label="Message"></textarea>
+        <button id="btn-send" class="send" type="submit" aria-label="Send" disabled><svg><use href="#i-send"/></svg></button>
+      </form>
+    </section>
+  </main>
+
+  <!-- ============ right: details, or search in this chat ============ -->
+  <aside id="info" class="info" aria-label="Details" hidden>
+    <header class="bar">
+      <button id="btn-info-close" class="icon" type="button" title="Close" aria-label="Close"><svg><use href="#i-close"/></svg></button>
+      <h2 id="info-title"></h2>
+    </header>
+    <div id="info-body" class="info-body"></div>
+  </aside>
+</div>
+
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+  <form id="dialog-form" method="dialog">
+    <header><h2 id="dialog-title"></h2><button id="dialog-close" class="icon" type="button" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div id="dialog-body" class="dialog-body"></div>
+    <p id="dialog-error" class="dialog-error" role="alert"></p>
+    <footer id="dialog-foot"><button id="dialog-ok" class="primary" type="submit"></button></footer>
+  </form>
+</dialog>
+<p id="toast" class="toast" role="status" hidden></p>
+</body>
+</html>

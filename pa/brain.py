@@ -1,25 +1,22 @@
-"""The PA's brain: Claude with read-only tools (manual tool-use loop).
+"""The agents' brain: who each agent is, what she may look up, and one turn of conversation.
 
-Every agent in the office talks through this class, each with its own role
-prompt. A manual loop (not Managed Agents) because the office is hosted on our
-own server, voice needs low latency, and later steps (restart) need a human
-PIN approval in between.
+Every agent talks through this class, each with her own role prompt. Which AI model answers is the
+gateway's business (pa/llm). All tools only read; later steps (restart) need a human PIN approval in between.
 """
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-import anthropic
+from pydantic import BaseModel
 
+from .llm.gateway import Gateway, Reply
 from .memory import Memory
 from .scanner import ScannerClient
 
 log = logging.getLogger(__name__)
-
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
-MAX_TOOL_ROUNDS = 6
 
 COMPANY_CONTEXT = """You are an AI agent at an "AI Agent Company". The company runs a stock scanner (A Group Scanner): the backend is on Render (FastAPI, Angel One live data), the website is on Vercel, and the EOD scan runs on GitHub Actions at 19:15 and 21:15 IST. The company's CEO talks to you in the company's own "Agent Office" app.
 
@@ -107,51 +104,39 @@ TASKS_SCHEMA = {
 }
 
 
+class _Task(BaseModel):
+    text: str
+    agent: str
+    priority: str
+
+
+class _Minutes(BaseModel):
+    summary: str
+    tasks: list[_Task]
+
+
+def _parse_minutes(text: str) -> dict:
+    data = _Minutes.model_validate_json(text).model_dump()   # raises ValueError when it doesn't fit
+    for task in data["tasks"]:
+        if task["agent"] not in AGENTS or task["priority"] not in ("high", "medium", "low"):
+            raise ValueError("unknown agent or priority")
+    return data
+
+
 class PABrain:
-    def __init__(
-        self,
-        scanner: ScannerClient,
-        memory: Memory,
-        model: str,
-        effort: str = "low",
-        client: Any | None = None,
-        system_prompt: str = SYSTEM_PROMPT,
-        team_activity: Callable[[], Any] | None = None,
-    ):
-        self.scanner = scanner
-        self.memory = memory
-        self.model = model
-        self.effort = effort
+    def __init__(self, scanner: ScannerClient, memory: Memory, gateway: Gateway, system_prompt: str = SYSTEM_PROMPT,
+                 team_activity: Callable[[], Any] | None = None, agent: str = "pa"):
+        self.gateway = gateway
         self.system_prompt = system_prompt
-        self._client = client
+        self.agent = agent
         self.tool_impls: dict[str, Callable[[], Any]] = {
-            "get_scanner_status": self.scanner.snapshot,
-            "get_open_tasks": self.memory.open_tasks,
-            "get_last_meeting": self.memory.last_meeting,
+            "get_scanner_status": scanner.snapshot,
+            "get_open_tasks": memory.open_tasks,
+            "get_last_meeting": memory.last_meeting,
         }
         if team_activity is not None:
             self.tool_impls["get_team_activity"] = team_activity
         self.tools = [t for t in TOOLS if t["name"] in self.tool_impls]
-
-    @property
-    def client(self) -> Any:
-        if self._client is None:  # created on first use, so the office runs even before a key is set
-            self._client = anthropic.Anthropic()
-        return self._client
-
-    # ---- one Claude request ------------------------------------------------
-    def _create(self, messages: list, **extra) -> Any:
-        return self.client.beta.messages.create(
-            model=self.model,
-            max_tokens=16000,
-            system=self.system_prompt,
-            messages=messages,
-            cache_control={"type": "ephemeral"},
-            output_config={"effort": self.effort, **extra.pop("output_config", {})},
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
-            **extra,
-        )
 
     def _run_tool(self, name: str) -> tuple[str, bool]:
         impl = self.tool_impls.get(name)
@@ -159,31 +144,22 @@ class PABrain:
             return f"Unknown tool: {name}", True
         try:
             return json.dumps(impl(), ensure_ascii=False, default=str), False
-        except Exception as exc:  # a tool failure goes back to Claude, never crashes the bot
+        except Exception as exc:  # a tool failure goes back to the model, never crashes the turn
             log.exception("tool %s failed", name)
             return f"Tool error: {type(exc).__name__}", True
 
-    # ---- conversation turn -------------------------------------------------
+    def answer(self, messages: list[dict], extra_system: str = "", on_text: Callable[[str], None] | None = None,
+               cancelled: Callable[[], bool] = lambda: False) -> Reply:
+        """The answer to a conversation given as plain {"role", "content"} messages."""
+        system = "\n\n".join(filter(None, [self.system_prompt, extra_system]))
+        return self.gateway.run(system, messages, self.tools, self._run_tool, on_text, self.agent, cancelled)
+
     def reply(self, history: list, user_text: str, voice: bool = False) -> str:
-        """Append the user's turn to `history` (in place), run tools, return the PA's text."""
-        history.append({"role": "user", "content": ("[voice] " if voice else "") + user_text})
-        for _ in range(MAX_TOOL_ROUNDS):
-            response = self._create(history, tools=self.tools)
-            if response.stop_reason == "refusal":
-                history.pop()  # keep the conversation valid for the next turn
-                return "Sorry, I can't answer that. Please ask me something else."
-            history.append({"role": "assistant", "content": response.content})
-            if response.stop_reason == "pause_turn":
-                continue
-            tool_uses = [b for b in response.content if b.type == "tool_use"]
-            if response.stop_reason != "tool_use" or not tool_uses:
-                return _text_of(response) or "Understood."
-            results = []
-            for block in tool_uses:
-                content, is_error = self._run_tool(block.name)
-                results.append({"type": "tool_result", "tool_use_id": block.id, "content": content, "is_error": is_error})
-            history.append({"role": "user", "content": results})
-        return "Gathering the information took too long. Please ask again in a moment."
+        """One turn in the office or a meeting. `history` grows only when there is an answer."""
+        user = {"role": "user", "content": ("[voice] " if voice else "") + user_text}
+        text = self.answer([*history, user]).text
+        history += [user, {"role": "assistant", "content": text}]
+        return text
 
     # ---- end of meeting ----------------------------------------------------
     def extract_tasks(self, transcript: str) -> dict:
@@ -194,14 +170,4 @@ class PABrain:
             "right agent. If there are no tasks, return an empty list.\n\n"
             f"<transcript>\n{transcript}\n</transcript>"
         )
-        response = self._create(
-            [{"role": "user", "content": prompt}],
-            output_config={"format": {"type": "json_schema", "schema": TASKS_SCHEMA}},
-        )
-        if response.stop_reason == "refusal":
-            return {"summary": "", "tasks": []}
-        return json.loads(_text_of(response))
-
-
-def _text_of(response: Any) -> str:
-    return "\n".join(b.text for b in response.content if b.type == "text").strip()
+        return self.gateway.run_json(self.system_prompt, prompt, TASKS_SCHEMA, _parse_minutes, self.agent)
