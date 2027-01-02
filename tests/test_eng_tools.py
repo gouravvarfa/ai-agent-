@@ -190,6 +190,16 @@ def test_running(work):
     assert [t["scope"] for t in work.c.tests] == ["chosen", "chosen", "all"]
 
 
+def test_tests_never_judge_old_compiled_code(work):
+    good(work("read_file", path="backend/strategy.py"))
+    file = work.c.ws.root / "backend/strategy.py"
+    good(work("run_check", kind="build"))
+    before = file.stat()
+    good(work("replace_code", path="backend/strategy.py", old="rsi > RSI", new="rsi < RSI"))
+    os.utime(file, ns=(before.st_atime_ns, before.st_mtime_ns))   # the same size and the same second: what a fast computer does
+    assert "1 failed" in work("run_tests", paths=["tests/test_strategy.py"])[0]
+
+
 def test_code_under_test_gets_no_secrets(work, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_" + "z" * 30)
     monkeypatch.setenv("BROKER_PASSWORD", "hunter2hunter2")

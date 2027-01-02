@@ -59,6 +59,10 @@ class Runner:
         if problem:
             raise EngineeringError(problem)
         argv = check_command(argv, scripts=self.isolated)
+        if argv[1:3] == ["-m", "compileall"] and not any(a.startswith("--invalidation-mode") for a in argv):
+            # Otherwise Python takes old compiled code for new when a file was changed within the same second and kept its
+            # size, and the tests after this build would judge code that isn't there any more.
+            argv = [*argv[:3], "--invalidation-mode", "checked-hash", *argv[3:]]
         folder = ws.path(component.get("dir") or ".")
         if not folder.is_dir():
             raise EngineeringError(f"The folder '{component.get('dir')}' doesn't exist in this project.")
