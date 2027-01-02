@@ -41,7 +41,7 @@ In the chat, *Settings → The agents' AI* shows how each provider is doing, che
 - **Limits.** The free plans have limits per minute and per day, and the providers change them. Groq's page listed 10 requests a minute and 100 a day per model in December 2026. Google shows yours at <https://aistudio.google.com/rate-limit>. One answer usually takes one or two requests, because an agent first looks something up. When a limit is reached, the next model takes over; if none is left, the chat says so and offers *Try again*.
 - **Privacy.** On Gemini's free tier, Google may use what is written to improve its products. Don't write secrets or customers' data there. To avoid Gemini, set `LLM_PROVIDERS=groq,ollama`. With Ollama nothing leaves your computer.
 - **Long conversations.** An agent reads the recent messages in full. Older ones are turned into short notes, which uses one extra request about every 20 messages.
-- **What the agents can do.** They only look things up (scanner, team, tasks, last meeting). They can't restart, deploy or start anything, and they don't answer each other.
+- **What the agents can do.** They only look things up (scanner, team, tasks, last meeting), and they don't answer each other. Only Isha can do more: see [ENGINEERING.md](ENGINEERING.md). Her tasks send parts of your projects' code to these providers and need many more requests than a chat answer.
 
 ## Ollama on the laptop
 
@@ -57,7 +57,7 @@ Without a graphics card the first answer can take a minute or more. It works onl
 | Variable | Meaning |
 |---|---|
 | `LLM_PROVIDERS` | which providers, in which order: `gemini,groq,ollama,claude` |
-| `LLM_AGENT_ROUTES` | a different first choice for an agent: `developer=groq, pa=gemini` (ids: `pa`, `watchman`, `incident`, `developer`, `tester`) |
+| `LLM_AGENT_ROUTES` | a different first choice for an agent: `developer=groq, pa=gemini` (ids: `pa`, `watchman`, `incident`, `developer`, `tester`; for the developer's colleagues also `reviewer`, `security`, `docs`) |
 | `GEMINI_MODELS`, `GROQ_MODELS` | model names, best first, with commas |
 
 ## When something doesn't work

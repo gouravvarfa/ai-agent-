@@ -2295,6 +2295,7 @@
   }
   function roofAction(act) {
     closeRoofMenu();
+    if (act === 'engineering') { location.href = '/engineering'; return; }
     if (act === 'logout') { logout(); return; }
     if (act === 'team') {
       var body = openSheet('Team');

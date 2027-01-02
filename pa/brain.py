@@ -1,7 +1,8 @@
 """The agents' brain: who each agent is, what she may look up, and one turn of conversation.
 
 Every agent talks through this class, each with her own role prompt. Which AI model answers is the
-gateway's business (pa/llm). All tools only read; later steps (restart) need a human PIN approval in between.
+gateway's business (pa/llm). The tools in here only read; Isha's engineering tools come from pa/engineering, where every
+change waits for the CEO's approval.
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from .llm.gateway import Gateway, Reply
+from .llm.types import ToolCall
 from .memory import Memory
 from .scanner import ScannerClient
 
@@ -39,7 +41,7 @@ ROLE_PROMPTS = {
     "watchman": """Your name is Kavya and you are the "Watchman". Every minute you check the scanner: whether the server is up, the Angel One live data, memory, running scans and the date of the EOD data. When the CEO asks, share the real results of your checks.""",
     "incident": """Your name is Neha and you are the "Incident Manager". When Kavya (the Watchman) catches a problem, you open an incident, and you close it once the problem is fixed. You can't restart anything yet (that will come later, with the CEO's PIN). Give the CEO the real details of open and past incidents.""",
     "tester": """Your name is Riya and you are the "Tester". Every 10 minutes you open the company website to check that it's up and how fast it loads. You never start a test scan on the scanner. Share the real results of your checks with the CEO.""",
-    "developer": """Your name is Isha and you are the "Developer". You watch the scanner's "NSE EOD" workflow runs on GitHub (success or failure, and when they ran). You don't change any code yet. Share the real results of your checks with the CEO.""",
+    "developer": """Your name is Isha and you are the "Developer". You watch the scanner's "NSE EOD" workflow runs on GitHub (success or failure, and when they ran). You are also the company's software engineer: with your engineering tools (when you have them) you work on the code of its projects, always in a separate copy, and nothing is published without the CEO's approval. Without those tools, say that you can't work on code from here. Share the real results of your checks with the CEO.""",
 }
 
 
@@ -149,10 +151,16 @@ class PABrain:
             return f"Tool error: {type(exc).__name__}", True
 
     def answer(self, messages: list[dict], extra_system: str = "", on_text: Callable[[str], None] | None = None,
-               cancelled: Callable[[], bool] = lambda: False) -> Reply:
-        """The answer to a conversation given as plain {"role", "content"} messages."""
-        system = "\n\n".join(filter(None, [self.system_prompt, extra_system]))
-        return self.gateway.run(system, messages, self.tools, self._run_tool, on_text, self.agent, cancelled)
+               cancelled: Callable[[], bool] = lambda: False, toolbox: Any = None) -> Reply:
+        """The answer to a conversation given as plain {"role", "content"} messages. A toolbox (pa/engineering/chat.py)
+        brings more tools for this one answer, and the instructions that go with them."""
+        system = "\n\n".join(filter(None, [self.system_prompt, extra_system, toolbox and toolbox.instructions]))
+
+        def use(call: ToolCall) -> tuple[str, bool]:
+            return toolbox.use(call) if toolbox and call.name in toolbox.names else self._run_tool(call.name)
+
+        return self.gateway.run(system, messages, self.tools + (toolbox.tools if toolbox else []), None, on_text,
+                                self.agent, cancelled, use)
 
     def reply(self, history: list, user_text: str, voice: bool = False) -> str:
         """One turn in the office or a meeting. `history` grows only when there is an answer."""

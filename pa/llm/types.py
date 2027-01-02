@@ -56,6 +56,7 @@ class AllFailed(LLMError):
 class ToolCall:
     id: str
     name: str
+    arguments: str = "{}"      # JSON, as the model wrote it: whoever runs the tool has to check it
 
 
 @dataclass
@@ -65,6 +66,7 @@ class Turn:
     calls: list[ToolCall] = field(default_factory=list)
     refused: bool = False
     unfinished: bool = False   # the provider paused; send everything back and it goes on
+    usage: tuple[int, int] = (0, 0)   # tokens read and written, as the provider counted them
     raw: Any = None            # the answer in the provider's own form, to send back with the tool results
 
 
@@ -73,6 +75,15 @@ class ToolResult:
     call: ToolCall
     content: str
     failed: bool = False
+
+
+@dataclass
+class Step:
+    """One finished round of a long job: what the model said or asked for, and what came back."""
+    turn: Turn
+    route: str                                              # provider/model that answered
+    results: list[ToolResult] = field(default_factory=list)
+    note: str = ""                                          # something to tell the model before it goes on
 
 
 OnText = Callable[[str], None]   # gets the whole text so far each time, so a restart simply replaces it

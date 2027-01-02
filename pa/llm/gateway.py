@@ -2,8 +2,9 @@
 
 A route is a provider with one of its models. A question goes to the first route that is free to use; when
 that one fails, to the next. Failed routes rest for a while, so one provider's bad day costs nobody any
-waiting. A half-finished answer is never glued to another model's: the next route starts the turn again,
-which is safe because all tools only read.
+waiting. In a conversation (run) a half-finished answer is never glued to another model's: the next route
+starts the turn again, so every tool offered there must be safe to call twice. A long job with tools that
+change things (step) asks for one round at a time and runs the tools itself, so nothing is done twice.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .types import (AllFailed, AuthFailed, BadReply, BadRequest, Cancelled, LLMError, ModelMissing, NotConfigured,
-                    OnText, Provider, RateLimited, ToolCall, ToolResult, Turn, Unavailable)
+                    OnText, Provider, RateLimited, Step, ToolCall, ToolResult, Turn, Unavailable)
 
 log = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 6
@@ -30,7 +31,8 @@ NOT_CONFIGURED = ("The agents' AI isn't set up yet. Add GEMINI_API_KEY (free, fr
 REFUSED = "Sorry, I can't answer that. Please ask me something else."
 TOO_LONG = "Gathering the information took too long. Please ask again in a moment."
 
-RunTool = Callable[[str], tuple[str, bool]]
+RunTool = Callable[[str], tuple[str, bool]]         # a tool without arguments, by its name
+RunCall = Callable[[ToolCall], tuple[str, bool]]    # any tool
 
 
 @dataclass
@@ -73,6 +75,8 @@ class Gateway:
         self.preferred = ""                      # chosen in the settings; empty: automatic
         self.clock, self.sleep = clock, sleep
         self._lock = threading.Lock()
+        self.on_call: Callable[[dict], None] | None = None   # told about every request (engineering/monitor.py)
+        self._used = threading.local()
 
     @property
     def ready(self) -> bool:
@@ -103,7 +107,8 @@ class Gateway:
 
     # ---- asking --------------------------------------------------------------------------------
     def run(self, system: str, messages: list[dict], tools: list[dict] | None = None, run_tool: RunTool | None = None,
-            on_text: OnText | None = None, agent: str = "", cancelled: Callable[[], bool] = lambda: False) -> Reply:
+            on_text: OnText | None = None, agent: str = "", cancelled: Callable[[], bool] = lambda: False,
+            run_call: RunCall | None = None) -> Reply:
         """Answers the last message, using tools as often as needed."""
         written = ""
 
@@ -122,13 +127,14 @@ class Gateway:
                 if cancelled():
                     raise Cancelled(written)
                 turn = provider.ask(route.model, system, conversation, tools or [], show)
+                self._count(turn)
                 if turn.refused:
                     return REFUSED
                 if not turn.calls and not turn.unfinished:
                     if not turn.text:
                         raise BadReply(f"{route.name}: an empty answer")
                     return turn.text
-                provider.extend(conversation, turn, [self._use(call, run_tool) for call in turn.calls])
+                provider.extend(conversation, turn, [self._use(call, run_tool, run_call) for call in turn.calls])
             return TOO_LONG
 
         return self._first_that_works(attempt, agent)
@@ -148,9 +154,47 @@ class Gateway:
         self._first_that_works(attempt, agent)
         return result["value"]
 
+    def step(self, system: str, job: str, steps: list[Step], tools: list[dict], agent: str = "",
+             cancelled: Callable[[], bool] = lambda: False) -> tuple[Turn, str]:
+        """One round of a long job: the model's answer or its wish to use tools, and which route it came from.
+        Another route may take over between two rounds; it gets the work so far as text."""
+        got: dict = {}
+
+        def show(text: str) -> None:
+            if cancelled():
+                raise Cancelled(text)
+
+        def attempt(route: Route) -> str:
+            if cancelled():
+                raise Cancelled()
+            provider = route.provider
+            turn = provider.ask(route.model, system, work_conversation(provider, route.name, job, steps), tools, show)
+            self._count(turn)
+            if not turn.calls and not turn.unfinished and not turn.text and not turn.refused:
+                raise BadReply(f"{route.name}: an empty answer")
+            got["turn"] = turn
+            return turn.text
+
+        reply = self._first_that_works(attempt, agent)
+        return got["turn"], reply.route
+
+    def _count(self, turn: Turn) -> None:
+        before = getattr(self._used, "tokens", (0, 0))
+        self._used.tokens = (before[0] + turn.usage[0], before[1] + turn.usage[1])
+
+    def _tell(self, route: Route, agent: str, problem: str, began: float) -> None:
+        if self.on_call:
+            used = getattr(self._used, "tokens", (0, 0))
+            try:
+                self.on_call({"route": route.name, "agent": agent, "problem": problem, "tokens_in": used[0], "tokens_out": used[1],
+                              "duration_ms": int((time.monotonic() - began) * 1000)})
+            except Exception:  # noqa: BLE001 - counting must never cost an answer
+                log.exception("a request to the AI couldn't be recorded")
+
     @staticmethod
-    def _use(call: ToolCall, run_tool: RunTool | None) -> ToolResult:
-        content, failed = run_tool(call.name) if run_tool else (f"Unknown tool: {call.name}", True)
+    def _use(call: ToolCall, run_tool: RunTool | None, run_call: RunCall | None) -> ToolResult:
+        content, failed = (run_call(call) if run_call else run_tool(call.name) if run_tool
+                           else (f"Unknown tool: {call.name}", True))
         if len(content) > MAX_TOOL_CHARS:
             content = content[:MAX_TOOL_CHARS] + "… (cut)"
         return ToolResult(call, content, failed)
@@ -159,13 +203,13 @@ class Gateway:
         if not self.routes:
             raise NotConfigured(NOT_CONFIGURED)
         started = self.clock()
-        reply = self._try(self._usable(agent), attempt, started)
+        reply = self._try(self._usable(agent), attempt, started, agent)
         if reply is None:   # a limit counted per minute is often back in a few seconds
             limited = [r for r in self.order(agent) if r.problem == "limit" and r.resting_until > self.clock()]
             soonest = min(limited, key=lambda r: r.resting_until, default=None)
             if soonest and soonest.resting_until - self.clock() <= SHORT_WAIT:
                 self.sleep(soonest.resting_until - self.clock())
-                reply = self._try([soonest], attempt, started)
+                reply = self._try([soonest], attempt, started, agent)
         if reply is None:
             raise AllFailed(self._explain())
         return reply
@@ -176,7 +220,7 @@ class Gateway:
         # "down" may have passed since: better to ask again than to refuse
         return ready + [r for r in routes if r.resting_until > now and r.problem == "down"]
 
-    def _try(self, todo: list[Route], attempt: Callable[[Route], str], started: float) -> Reply | None:
+    def _try(self, todo: list[Route], attempt: Callable[[Route], str], started: float, agent: str = "") -> Reply | None:
         failed: dict[str, str] = {}
         for route in todo:
             for again in (False, True):
@@ -184,22 +228,29 @@ class Gateway:
                     return None
                 if route.resting_until > self.clock() and route.problem == "key":
                     break   # its sister model just found out that the key is wrong
+                self._used.tokens, began, problem = (0, 0), time.monotonic(), "error"
                 try:
                     text = attempt(route)
                     self._worked(route)
+                    problem = ""
                     return Reply(text, route.name)
                 except Cancelled:
+                    problem = "cancelled"
                     raise
                 except RateLimited as exc:
+                    problem = "limit"
                     self._rest(route, "limit", exc.retry_after)
                 except AuthFailed:
+                    problem = "key"
                     self._rest(route, "key")
                 except ModelMissing:
+                    problem = "model"
                     self._rest(route, "model")
                 except BadRequest:
-                    failed[route.name] = "request"
+                    problem = failed[route.name] = "request"
                 except (Unavailable, BadReply) as exc:
                     log.info("%s", exc)
+                    problem = "down" if isinstance(exc, Unavailable) else "reply"
                     if not again:
                         self.sleep(0.4 + random.random() * 0.4)
                         continue
@@ -207,6 +258,8 @@ class Gateway:
                         self._rest(route, "down")
                     else:
                         failed[route.name] = "reply"
+                finally:
+                    self._tell(route, agent, problem, began)
                 break
             log.warning("%s didn't answer (%s)", route.name, route.problem or failed.get(route.name))
         return None
@@ -279,6 +332,66 @@ class Gateway:
 
 def _has(models: set[str], model: str) -> bool:
     return model in models or f"{model}:latest" in models
+
+
+def shorten(steps: list[Step], budget: int) -> list[Step]:
+    """Old tool results are cut first: the model can call the tool again if it still needs one."""
+    size = sum(len(r.content) for s in steps for r in s.results)
+    out = []
+    for i, s in enumerate(steps):
+        results = s.results
+        if size > budget and i < len(steps) - 1:
+            results = [ToolResult(r.call, r.content[:200] + "\n… (left out; call the tool again if you need it)", r.failed)
+                       if len(r.content) > 300 else r for r in s.results]
+            size -= sum(len(r.content) for r in s.results) - sum(len(r.content) for r in results)
+        out.append(Step(s.turn, s.route, results, s.note))
+    if out and size > budget:
+        last = out[-1]
+        share = max(500, budget // (len(last.results) or 1))
+        last.results = [ToolResult(r.call, r.content if len(r.content) <= share else r.content[:share] + "\n… (cut)", r.failed)
+                        for r in last.results]
+    return out
+
+
+def as_text(steps: list[Step], budget: int) -> str:
+    """Finished rounds in plain words, newest kept: for a model that didn't make these tool calls itself."""
+    lines: list[str] = []
+    for s in reversed(steps):
+        said = [f"- you said: {s.turn.text[:600]}"] if s.turn.text else []
+        said += [f"- {r.call.name}({r.call.arguments[:300]}) {'failed' if r.failed else 'returned'}:\n{r.content[:3000]}"
+                 for r in s.results]
+        said += [f"- then you were told: {s.note}"] if s.note else []
+        text = "\n".join(said)
+        if lines and sum(map(len, lines)) + len(text) > budget:
+            lines.append("- (earlier steps are left out)")
+            break
+        lines.append(text)
+    return "\n".join(reversed(lines))
+
+
+def work_conversation(provider: Provider, route: str, job: str, steps: list[Step]) -> list:
+    """The job and its rounds in the provider's own form. Only the newest rounds that this very model made itself go
+    back as real tool calls (they carry hidden signatures other models refuse); what came before is told as text."""
+    own = len(steps)
+    while own and steps[own - 1].route == route:
+        own -= 1
+    budget = getattr(provider, "work_chars", provider.context_chars)
+    recent = shorten(steps[own:], budget)
+    while len(recent) > 1 and sum(len(s.turn.text) + sum(len(r.content) + len(r.call.arguments) for r in s.results)
+                                  for s in recent) > budget * 1.3:
+        recent.pop(0)
+        own += 1
+    earlier = as_text(steps[:own], budget // 3)
+    conversation = provider.begin([{"role": "user", "content": job + (
+        f"\n\nYour work on this so far (done already, don't repeat it):\n{earlier}" if earlier else "")}])
+    for s in recent:
+        if s.turn.calls or s.turn.unfinished:
+            provider.extend(conversation, s.turn, s.results)
+        elif s.turn.text:
+            conversation.append({"role": "assistant", "content": s.turn.text})
+        if s.note:
+            conversation.append({"role": "user", "content": s.note})
+    return conversation
 
 
 def fit(messages: list[dict], budget: int) -> list[dict]:

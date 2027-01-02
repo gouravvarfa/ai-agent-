@@ -5,14 +5,15 @@ answer, lets each of them read the conversation, and shows the answer while it i
 people, never each other, so they can't keep a conversation going among themselves.
 
 An orchestrator (LangGraph or similar) can take TeamResponder's place: it needs the same three methods and gives
-its answers back through ChatService.agent_read(), agent_typing(), agent_draft() and agent_says(). Tools for
-the Stock Scanner and SAHI belong with the agents' other tools in pa/brain.py, not in the chat code.
+its answers back through ChatService.agent_read(), agent_typing(), agent_draft() and agent_says(). Isha's
+engineering tools for the Stock Scanner and SAHI are in pa/engineering and come in through `toolbox`.
 """
 from __future__ import annotations
 
 import logging
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -71,6 +72,8 @@ class TeamResponder:
         self._waiting: dict[int, list[Incoming]] = {}
         self._stops: dict[int, threading.Event] = {}   # one per conversation that is being worked on
         self._closing = False
+        # more tools for one answer: (agent, conversation, message, its text) -> a toolbox or None; see web.py
+        self.toolbox: Callable[[str, int, int, str], Any] = lambda *_: None
 
     def on_message(self, message: Incoming) -> None:
         if not self.gateway.ready or not message.agent_ids:
@@ -125,10 +128,10 @@ class TeamResponder:
         mentioned = list(dict.fromkeys(i for m in batch for i in m.mentioned))
         last_speaker = next((line.agent_id for line in reversed(lines) if line.agent_id), None)
         for agent_id in who_answers(room, "\n".join(m.text for m in batch), mentioned, last_speaker):
-            if stop.is_set() or not self._one(room, agent_id, newest, stop):
+            if stop.is_set() or not self._one(room, agent_id, newest, stop, "\n".join(m.text for m in batch)):
                 return
 
-    def _one(self, room: Any, agent_id: str, newest: int, stop: threading.Event) -> bool:
+    def _one(self, room: Any, agent_id: str, newest: int, stop: threading.Event, asked: str = "") -> bool:
         """One agent's answer. False: something is wrong, the others needn't try."""
         me = next(m for m in room.members if m.id == agent_id)
         shown = 0.0
@@ -147,9 +150,10 @@ class TeamResponder:
         done = threading.Event()
         threading.Thread(target=self._keep_typing, args=(room.id, agent_id, done), daemon=True).start()
         try:
+            toolbox = self.toolbox(agent_id, room.id, newest, asked)
             said = self.office.brain_for(agent_id).answer(
                 as_messages(room, agent_id, lines, names), instructions(room, agent_id, summary, now_ist()),
-                on_text=draft, cancelled=stop.is_set).text
+                on_text=draft, cancelled=stop.is_set, **({"toolbox": toolbox} if toolbox else {})).text
         except Cancelled as exc:
             said = exc.text.strip() and exc.text.strip() + " …"
         except (AllFailed, NotConfigured) as exc:

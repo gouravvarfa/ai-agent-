@@ -1,6 +1,7 @@
 """Claude, through Anthropic's own library. Paid, so it is used only when its key is set."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import anthropic
@@ -14,6 +15,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 class Claude:
     name, label = "claude", "Claude"
     context_chars = 40_000
+    work_chars = 300_000
 
     def __init__(self, effort: str = "low", client: Any | None = None):
         self.effort = effort
@@ -48,9 +50,10 @@ class Claude:
                 message = stream.get_final_message()
         except Exception as exc:  # noqa: BLE001 - sorted by kind below
             raise _translate(exc) from None
-        calls = [ToolCall(b.id, b.name) for b in message.content if b.type == "tool_use"]
+        calls = [ToolCall(b.id, b.name, json.dumps(b.input)) for b in message.content if b.type == "tool_use"]
         return Turn(text=_text_of(message), calls=calls if message.stop_reason == "tool_use" else [],
                     refused=message.stop_reason == "refusal", unfinished=message.stop_reason == "pause_turn",
+                    usage=_usage(message),
                     raw={"role": "assistant", "content": message.content})
 
     def extend(self, conversation: list, turn: Turn, results: list[ToolResult]) -> None:
@@ -78,6 +81,12 @@ class Claude:
 
 def _text_of(message: Any) -> str:
     return "\n".join(b.text for b in message.content if b.type == "text").strip()
+
+
+def _usage(message: Any) -> tuple[int, int]:
+    u = getattr(message, "usage", None)
+    count = lambda name: getattr(u, name, 0) or 0  # noqa: E731
+    return count("input_tokens") + count("cache_read_input_tokens") + count("cache_creation_input_tokens"), count("output_tokens")
 
 
 def _translate(exc: Exception) -> Exception:

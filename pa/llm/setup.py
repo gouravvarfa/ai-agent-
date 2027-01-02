@@ -33,7 +33,7 @@ def config_problems(s: Settings) -> list[str]:
     from ..brain import ROLE_PROMPTS
     for part in filter(None, (p.strip() for p in s.llm_agent_routes.split(","))):
         agent, _, provider = (x.strip() for x in part.partition("="))
-        if agent not in ROLE_PROMPTS or provider not in KNOWN:
+        if agent not in (*ROLE_PROMPTS, "reviewer", "security", "docs") or provider not in KNOWN:
             out.append(f"LLM_AGENT_ROUTES: '{part}' isn't right (example: developer=groq, pa=gemini)")
     return out
 

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f8f8">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <title>Engineering</title>
+  <link rel="stylesheet" href="/static/chat.css?v=81">
+  <link rel="stylesheet" href="/static/engineering.css?v=81">
+  <script src="/static/engineering.js?v=81" defer></script>
+</head>
+<body>
+<svg class="icons" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5.5M11 5.5 4.5 12l6.5 6.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></symbol>
+</svg>
+<div id="app" class="app" data-view="list" hidden>
+  <aside class="side" aria-label="Engineering">
+    <header class="bar">
+      <a id="home" class="icon" href="/chat" title="Back" aria-label="Back"><svg><use href="#i-back"/></svg></a>
+      <h1>Engineering</h1>
+      <button id="btn-new" class="icon" type="button" title="New" aria-label="New"><svg><use href="#i-plus"/></svg></button>
+    </header>
+    <div class="chips" role="group" aria-label="Show">
+      <button type="button" class="chip" data-tab="tasks">Tasks</button>
+      <button type="button" class="chip" data-tab="projects">Projects</button>
+      <button type="button" class="chip" data-tab="deployments">Deployments</button>
+      <button type="button" class="chip" data-tab="monitor">Monitor</button>
+      <button type="button" class="chip" data-tab="history">History</button>
+    </div>
+    <div id="list" class="list"></div>
+  </aside>
+  <main class="main">
+    <section id="empty" class="empty">
+      <svg aria-hidden="true"><use href="#i-code"/></svg>
+      <h2>Engineering</h2>
+      <p>Choose a task or a project. You can also ask Isha in the chat; her tasks appear here.</p>
+    </section>
+    <section id="page" class="room" hidden>
+      <header class="bar">
+        <button id="btn-back" class="icon back" type="button" aria-label="Back to the list"><svg><use href="#i-back"/></svg></button>
+        <h2 id="title"></h2>
+      </header>
+      <div id="detail" class="detail" tabindex="0"></div>
+    </section>
+  </main>
+</div>
+<p id="toast" class="toast" role="status" hidden></p>
+</body>
+</html>

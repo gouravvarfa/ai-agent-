@@ -26,6 +26,10 @@ from .chat.service import ChatService, deliver_waiting
 from .chat.ws import Hub
 from .config import Settings, get_settings
 from .db import open_database
+from .engineering import routes as engineering_routes
+from .engineering.chat import Toolbox
+from .engineering.projects import first_projects
+from .engineering.service import Engineering
 from .llm.gateway import Gateway
 from .llm.setup import build_gateway
 from .llm.types import AllFailed, NotConfigured
@@ -46,7 +50,8 @@ CSP = ("default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; 
 
 
 NO_PASSWORD = "No password is set. Add OFFICE_PASSWORD_HASH in the Environment settings on Render."
-PAGES = {"/": "index.html", "/office": "office.html", "/chat": "chat.html"}  # vercel.json serves the same three
+PAGES = {"/": "index.html", "/office": "office.html", "/chat": "chat.html",
+         "/engineering": "engineering.html"}  # vercel.json serves the same four
 
 
 class PasswordIn(BaseModel):
@@ -102,7 +107,7 @@ def build_office(settings: Settings, gateway: Gateway) -> Office:
 
 
 def create_app(settings: Settings | None = None, office: Office | None = None, voice: Any = None,
-               start_agents: bool = True, gateway: Gateway | None = None) -> FastAPI:
+               start_agents: bool = True, gateway: Gateway | None = None, engineering: Engineering | None = None) -> FastAPI:
     settings = settings or get_settings()
     gateway = gateway or build_gateway(settings)
     office = office or build_office(settings, gateway)
@@ -126,7 +131,11 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         task = asyncio.create_task(office.run()) if start_agents else None
+        if engineering:
+            await asyncio.to_thread(engineering.start)
         yield
+        if engineering:
+            await asyncio.to_thread(engineering.close)
         app.state.chat.responder.close()
         if task:
             task.cancel()
@@ -139,7 +148,16 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     hub = Hub()
     app.state.gateway = gateway
     chat_service = app.state.chat = ChatService(db, hub.publish)
-    chat_service.responder = TeamResponder(chat_service, office, gateway)
+    responder = chat_service.responder = TeamResponder(chat_service, office, gateway)
+    if engineering is None and settings.engineering_enabled:
+        engineering = Engineering(db, gateway, settings)
+    app.state.engineering = engineering
+    if engineering:
+        engineering.chat, engineering.office = chat_service, office
+        engineering.projects.seed(first_projects(settings.github_repo))
+        # only Isha gets these tools, and with the rights of the chat's login
+        responder.toolbox = lambda agent_id, conversation_id, message_id, text: Toolbox(
+            engineering, auth.local_identity("chat"), conversation_id, message_id, text) if agent_id == "developer" else None
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -172,6 +190,13 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
             raise HTTPException(403, f"This login doesn't open the {role}.")
         return who
 
+    def any_login(request: Request) -> Identity:
+        """For the Engineering page: both logins may open it, each with its own rights."""
+        if auth.open_locally(request.client.host if request.client else None):
+            return auth.local_identity("chat")
+        who = auth.identify(request.cookies.get(COOKIE))
+        return require(request, who.role if who else "chat")
+
     def audio_b64(text: str, wanted: bool) -> str | None:
         if not (wanted and voice and text):
             return None
@@ -186,6 +211,7 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     @app.get("/", include_in_schema=False)
     @app.get("/office", include_in_schema=False)
     @app.get("/chat", include_in_schema=False)
+    @app.get("/engineering", include_in_schema=False)
     def page(request: Request) -> FileResponse:
         return FileResponse(STATIC / PAGES[request.url.path], media_type="text/html")
 
@@ -238,6 +264,9 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     # ---- chat system ---------------------------------------------------------------------
     chat_routes.install(app, db, office, auth, hub, chat_service, gateway, require,
                         ws_base=settings.public_url.replace("http", "ws", 1))
+
+    if engineering:
+        engineering_routes.install(app, engineering, any_login)
 
     # ---- office ------------------------------------------------------------------------
     @app.get("/api/state")

@@ -277,6 +277,7 @@
     // synced: every message up to this id is here for certain. messages: what the page has, by id.
     var room = S.room = { conv: conv, messages: new Map(), pending: [], synced: 0, more: false, loaded: false,
       fresh: conv.unread, freshFrom: 0, below: 0, tries: 0, readTo: 0,
+      tasks: new Map(),   // engineering tasks that were started here, by id
       writing: {} };   // answers that are being written now: agent id -> text so far
     $('empty').hidden = true; $('room').hidden = false;
     $('app').dataset.view = 'room';
@@ -285,6 +286,7 @@
     $('text').value = S.drafts[id] || '';
     fitText(); renderHead(); renderList(); showPanel(panel);
     if (matchMedia('(pointer: fine)').matches) $('text').focus();
+    loadTasks(room);
     load(room).then(function () { if (!room.closed && target) return reveal(room, target); }).catch(complain);
     connect(room);
   }
@@ -381,7 +383,7 @@
         tell(room, { type: 'ping' });
       }, PING_MS);
       room.live = true;
-      catchUp(room);
+      catchUp(room); loadTasks(room);
     } else if (e.type === 'message') {
       var had = room.messages.has(e.message.id);
       add(room, [e.message]);
@@ -397,6 +399,8 @@
     } else if (e.type === 'draft') {
       if (e.text) room.writing[e.agent_id] = e.text; else delete room.writing[e.agent_id];
       renderTail(room);
+    } else if (e.type === 'task') {
+      showTask(room, e.task);
     } else if (e.type === 'problem') {
       room.conv.problem = e.problem; renderTail(room);
     } else if (e.type === 'status') {
@@ -481,11 +485,41 @@
       if (m.failed) { var again = button('retry', function () { post(room, m); }); again.textContent = 'Not sent. Try again'; bubble.append(again); }
       line.append(bubble); nodes.push(line);
       prev = m;
+      room.tasks.forEach(function (t) { if (own && m.id && t.message_id === m.id) { nodes.push(taskCard(t)); prev = null; } });
     });
     box.replaceChildren.apply(box, nodes.concat(tail(room)));
     renderStop(room);
     box.scrollTop = stick ? box.scrollHeight : scroll === 'keep' ? box.scrollHeight - fromEnd : top;
     renderDown();
+  }
+  // ------------------------------------------------------------------ Isha's engineering tasks, under the message that started them
+  var TASK = { queued: ['Waiting', 'wait'], running: ['Working', 'wait'], waiting_approval: ['Your decision', 'wait'], completed: ['Done', 'good'], failed: ['Failed', 'bad'], cancelled: ['Cancelled', ''] };
+  function loadTasks(room) {   // a server without the Engineering Agent doesn't know this address: then there are none
+    fetch('/api/eng/tasks?conversation_id=' + room.conv.id, { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : []; }).then(function (all) {
+      if (room.closed || !all.length) return;
+      all.forEach(function (t) { room.tasks.set(t.id, t); });
+      renderMessages(room, 'follow');
+    }).catch(function () {});
+  }
+  function showTask(room, t) {
+    var known = room.tasks.get(t.id);
+    if (known && known.updated_at > t.updated_at) return;
+    room.tasks.set(t.id, t);
+    var old = $('messages').querySelector('[data-task="' + t.id + '"]'), stick = atBottom();
+    if (!old) { renderMessages(room, 'follow'); return; }
+    old.replaceWith(taskCard(t));
+    if (stick) $('messages').scrollTop = $('messages').scrollHeight;
+  }
+  function taskCard(t) {
+    var card = el('section', 'task'), head = el('header'), steps = el('ul', 'steps'), live = t.status === 'queued' || t.status === 'running', foot = el('div');
+    card.dataset.task = t.id; card.setAttribute('aria-label', 'Task ' + t.id);
+    head.append(el('strong', '', '#' + t.id + ' ' + t.title), el('span', 'pill ' + TASK[t.status][1], TASK[t.status][0]));
+    var said = t.events.filter(function (e) { return e.kind !== 'plan'; });
+    said.slice(live ? -7 : -3).forEach(function (e, i, all) { steps.append(el('li', live && i === all.length - 1 && e.kind === 'phase' ? 'now' : e.kind, e.text.slice(0, 200))); });
+    var link = el('a', '', t.status === 'waiting_approval' ? 'Review and decide' : 'Details'); link.href = '/engineering#task-' + t.id; foot.append(link);
+    if (live) { var stop = button('', function () { stop.disabled = true; api('/api/eng/tasks/' + t.id + '/cancel', 'POST').catch(complain); }); stop.textContent = 'Cancel'; foot.append(stop); }
+    card.append(head, el('small', 'soft', t.project + (t.files ? ' · ' + t.files + (t.files === 1 ? ' file' : ' files') + ', +' + t.added + ' −' + t.removed : '')), steps, foot);
+    return card;
   }
   function intro(c) {
     var a = peer(c), on = people(c.agent_ids).some(function (x) { return x.active; });
@@ -840,7 +874,7 @@
     $('btn-menu').addEventListener('click', function (e) { e.stopPropagation(); menu($('menu').hidden); });
     $('menu').addEventListener('click', function (e) {
       var what = e.target.dataset.do;
-      if (what) { menu(false); ({ group: newGroup, settings: settings, logout: logout })[what](); }
+      if (what) { menu(false); ({ group: newGroup, settings: settings, logout: logout, engineering: function () { location.href = '/engineering'; } })[what](); }
     });
     document.addEventListener('click', function (e) { if (!$('menu').contains(e.target)) menu(false); });
     $('search').addEventListener('input', function () { S.query = $('search').value.trim(); S.results = null; renderList(); findAll(S.query); });

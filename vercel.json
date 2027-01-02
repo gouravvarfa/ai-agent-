@@ -9,6 +9,7 @@
     { "source": "/api/:path*", "destination": "https://ai-agent-ihc7.onrender.com/api/:path*" },
     { "source": "/office", "destination": "/office.html" },
     { "source": "/chat", "destination": "/chat.html" },
+    { "source": "/engineering", "destination": "/engineering.html" },
     { "source": "/static/:path*", "destination": "/:path*" }
   ],
   "headers": [
@@ -23,6 +24,6 @@
       ]
     },
     { "source": "/", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
-    { "source": "/(office|chat)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
+    { "source": "/(office|chat|engineering)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ]
 }

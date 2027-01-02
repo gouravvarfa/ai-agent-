@@ -1,0 +1,39 @@
+{
+  "about": "Questions in everyday words and the file(s) that answer them, found by reading the code. A question counts as found when one of its files is among the first results.",
+  "scanner": [
+    {"q": "Where is the RSI indicator calculated?", "files": ["backend/indicators/rsi.py"]},
+    {"q": "How do we log in to Angel One with the one-time code?", "files": ["backend/providers/angelone_client.py"]},
+    {"q": "What stops the free Render server from going to sleep?", "files": ["backend/core/keep_awake.py"]},
+    {"q": "How is a cup pattern recognised?", "files": ["backend/strategies/cup.py"]},
+    {"q": "What happens when someone starts a scan while another one is still running?", "files": ["backend/services/scan_job_manager.py", "backend/api/scan_jobs.py"]},
+    {"q": "How does the website know there is a new version and reload itself?", "files": ["frontend/src/hooks/useAutoUpdate.ts"]},
+    {"q": "Where are live ticks turned into candles?", "files": ["backend/live/candle_builder.py", "backend/live/market_data_service.py"]},
+    {"q": "List of NSE market holidays", "files": ["backend/config/nse_holidays.py"]},
+    {"q": "How is the daily bhavcopy downloaded?", "files": ["backend/eod/bhavcopy.py"]},
+    {"q": "Where are the Angel One credentials saved?", "files": ["backend/services/angelone_credential_store.py"]},
+    {"q": "Which code finds bullish divergence between price and oscillator?", "files": ["backend/divergence/detector.py", "backend/strategies/prd.py"]},
+    {"q": "Fibonacci retracement levels", "files": ["backend/fibonacci/engine.py"]},
+    {"q": "Receives alerts sent by TradingView", "files": ["backend/api/tradingview.py"]},
+    {"q": "How does the page show progress of a running scan?", "files": ["frontend/src/hooks/useScanJob.ts"]},
+    {"q": "Is the market open right now?", "files": ["backend/live/market_hours.py"]},
+    {"q": "Where does the browser keep old scans offline?", "files": ["frontend/src/services/localHistoryDb.ts"]}
+  ],
+  "sahi": [
+    {"q": "How is the order filled at the market price with slippage?", "files": ["backend/app/trading/engine.py"]},
+    {"q": "How is the margin for hedged option positions worked out?", "files": ["backend/app/trading/margin.py"]},
+    {"q": "Brokerage and taxes on a trade", "files": ["backend/app/trading/charges.py"]},
+    {"q": "Too many wrong passwords: when is a user locked out?", "files": ["backend/app/api/auth.py"]},
+    {"q": "How are API keys checked and limited per minute?", "files": ["backend/app/api/deps.py"]},
+    {"q": "Hashing of passwords", "files": ["backend/app/core/security.py"]},
+    {"q": "Option greeks calculation", "files": ["backend/app/analytics/options_math.py"]},
+    {"q": "Payoff chart of a strategy", "files": ["backend/app/analytics/payoff.py", "backend/app/trading/margin.py"]},
+    {"q": "How does the website stay connected for live prices?", "files": ["frontend/src/utils/liveSocket.ts"]},
+    {"q": "Downloads the exchange's SPAN risk file", "files": ["backend/app/trading/span.py"]},
+    {"q": "How to go back to an earlier release on the server", "files": ["docs/ROLLBACK_GUIDE.md", "deploy/bin/sahi-rollback"]},
+    {"q": "Which trading days and special sessions does the exchange have?", "files": ["backend/app/live/calendar.py", "backend/app/trading/market_status.py"]},
+    {"q": "Where are database migrations run at startup?", "files": ["backend/app/database/migrations.py", "backend/app/main.py"]},
+    {"q": "Reconnecting to the SAHI price stream after it stalls", "files": ["backend/app/live/receiver.py"]},
+    {"q": "Switching features on and off for everyone in the admin console", "files": ["backend/app/admin/switches.py", "backend/app/api/admin.py"]},
+    {"q": "Add a stock to my watchlist", "files": ["backend/app/api/watchlists.py", "frontend/src/pages/WatchlistPage.tsx"]}
+  ]
+}

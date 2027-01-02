@@ -60,6 +60,14 @@ class Settings:
     sarvam_tts_model: str = "bulbul:v4-flash"
     sarvam_tts_speaker: str = "ishita_enhi_customer"  # a female voice: the PA (Ananya) is a woman
     sarvam_tts_language: str = "en-IN"  # the PA speaks English, like the rest of the office
+    # the Engineering Agent (pa/engineering). Tokens are never settings: projects name the variable that holds one
+    engineering_enabled: bool = False
+    engineering_dir: Path = ROOT / "data" / "engineering"   # her own copies of the repositories
+    engineering_runner: str = "docker"                      # docker / local / off: where tests and builds run
+    engineering_reviews: str = "off"                        # off / auto / full: which colleagues look at a change
+    engineering_sync_minutes: float = 0                     # how often to look for other people's changes; 0: never by itself
+    engineering_embed_model: str = ""                       # an Ollama model for searching by meaning; empty: words and names
+    llm_prices: str = ""                                    # claude=5/25,...: money for a million tokens read / written
     db_path: Path = ROOT / "data" / "pa.sqlite3"
     holidays_path: Path = ROOT / "data" / "nse_holidays.txt"
     http_timeout: float = 15.0
@@ -124,6 +132,15 @@ def get_settings() -> Settings:
         sarvam_tts_model=env("SARVAM_TTS_MODEL", d.sarvam_tts_model).strip(),
         sarvam_tts_speaker=env("SARVAM_TTS_SPEAKER", d.sarvam_tts_speaker).strip(),
         sarvam_tts_language=env("SARVAM_TTS_LANGUAGE", d.sarvam_tts_language).strip(),
+        # on Render only when asked for: its free plan has neither Docker nor a disk that lasts
+        engineering_enabled=env("ENGINEERING_ENABLED", "").strip() != "0" if not env("RENDER")
+        else env("ENGINEERING_ENABLED", "").strip() == "1",
+        engineering_dir=Path(env("ENGINEERING_DIR", "").strip() or d.engineering_dir),
+        engineering_runner=env("ENGINEERING_RUNNER", "").strip().lower() or d.engineering_runner,
+        engineering_reviews=env("ENGINEERING_REVIEWS", "").strip().lower() or "auto",
+        engineering_sync_minutes=_float(env("ENGINEERING_SYNC_MINUTES"), 15),
+        engineering_embed_model=env("ENGINEERING_EMBED_MODEL", "").strip(),
+        llm_prices=env("LLM_PRICES", "").strip(),
         db_path=Path(env("PA_DB_PATH", str(d.db_path))),
         holidays_path=Path(env("NSE_HOLIDAYS_FILE", str(d.holidays_path))),
         weather_city=env("WEATHER_CITY", d.weather_city).strip() or d.weather_city,

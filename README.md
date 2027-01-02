@@ -10,12 +10,12 @@ A web app that shows all your AI agents sitting in one office, working live. You
 | **Kavya** (Watchman) | Checks the scanner every minute: server, Angel One live data, memory, scans and EOD data |
 | **Neha** (Incident Manager) | Opens an incident when Kavya spots a problem, and closes it once it's fixed |
 | **Riya** (Tester) | Opens the website every 10 minutes to check that it works and how fast it is |
-| **Isha** (Developer) | Checks the "NSE EOD" workflow runs on GitHub every 30 minutes (succeeded or failed) |
+| **Isha** (Developer) | Checks the "NSE EOD" workflow runs on GitHub every 30 minutes (succeeded or failed). She is also the Engineering Agent: she reads, changes and tests the code of your projects in her own copy |
 | Devika (Chief AI Manager), Pooja (Support), Tara (Content), Simran (Sales), Meera (Accounts) | Their desks are ready and marked **"Joining soon"**. They come on duty one by one, once their work is built |
 
 An agent that isn't working yet is never shown as working. What you see in the office is true.
 
-**Safety:** every agent is read-only. None of them restarts, deploys or starts a scan. Decisions about money, legal matters and strategy belong to the CEO alone.
+**Safety:** the agents only look things up, except Isha, who can change code in her own copy of a project. Nothing of hers is committed, pushed or deployed before you approve it, and she never merges. No agent restarts the scanner, starts a scan or places an order. Decisions about money, legal matters and strategy belong to the CEO alone.
 
 **Language:** the whole app is in English. You can type or speak in Hindi or Hinglish; the agents always answer in simple English, and the PA's voice speaks English.
 
@@ -35,6 +35,10 @@ The password you type decides what opens: the office password opens `/office`, t
 ### The chat system (`/chat`)
 
 Direct chats and groups with the same agents that work in the office: live messages, history, search, @mentions, unread counts and ticks. One tick means saved, two mean every agent in the chat has it, blue means read. The agents answer with the same knowledge they have in the office. In a group the agent whose field it is answers; `@name` asks someone directly. On the website the live connection goes straight to the Render server, whose address is also in the `connect-src` line of `vercel.json`: change it there if the server moves.
+
+### The Engineering Agent (`/engineering`)
+
+Ask Isha in the chat to find, explain, change or test something in a project. She works in the background, shows her progress under your message, and then you decide on the Engineering page. Large work shows its plan first, and colleagues for testing, code review, security and documentation look at the change. Projects, access, GitHub, the sandbox and deployments are explained in [docs/ENGINEERING.md](docs/ENGINEERING.md). On Render it is switched off unless `ENGINEERING_ENABLED=1`.
 
 ## Putting it on Render (trial)
 
@@ -74,7 +78,9 @@ The tests use stand-ins for Claude, Sarvam and the internet, so they cost nothin
 | `pa/web.py` | Web server: the routes for login, the office, chat and the Meeting Room |
 | `pa/office.py` | All the agents, their status and their work (the checks) |
 | `pa/meeting.py` | Meetings: brief, conversation, summary, tasks |
-| `pa/brain.py` | Claude: each agent's role and read-only tools |
+| `pa/brain.py` | Each agent's role and read-only tools |
+| `pa/engineering/` | The Engineering Agent: projects, tasks, tools, sandbox, code search, colleagues, GitHub, approvals, deployments, monitoring |
+| `evals/`, `tools/evaluate.py` | Measuring how good she is, with fixed tasks and hidden tests |
 | `pa/scanner.py` | The scanner's read-only status |
 | `pa/voice.py` | Sarvam: speaking and listening |
 | `pa/auth.py` | PIN login, and the lock after wrong PINs |

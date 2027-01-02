@@ -22,6 +22,7 @@ THINKING = re.compile(r"<think>.*?(?:</think>|\Z)\s*", re.S)   # some open model
 class OpenAICompatible:
     name = label = ""
     context_chars = 24_000
+    work_chars = 24_000         # the same for a long job with tools (Gateway.step)
     options: dict = {}          # sent with every request; dropped if the model turns out not to know them
     limits: dict = {}
     json_schema = True
@@ -63,12 +64,14 @@ class OpenAICompatible:
         if tools:
             extra["tools"] = [{"type": "function", "function": {
                 "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]
+        count = lambda: {} if model in self._plain else {"stream_options": {"include_usage": True}}  # noqa: E731
         return self._with_options(
-            model, lambda: self._read_stream(self._body(model, system, conversation, **extra), on_text))
+            model, lambda: self._read_stream(self._body(model, system, conversation, **extra, **count()), on_text))
 
     def _read_stream(self, body: dict, on_text: OnText) -> Turn:
-        text, shown, calls, finish = "", "", [], None
+        text, shown, calls, finish, usage = "", "", [], None, {}
         for chunk in self._events(body):
+            usage = chunk.get("usage") or (chunk.get("x_groq") or {}).get("usage") or usage   # the last one counts everything
             choice = (chunk.get("choices") or [{}])[0]
             delta = choice.get("delta") or {}
             finish = choice.get("finish_reason") or finish
@@ -82,7 +85,9 @@ class OpenAICompatible:
                     on_text(visible)
         if finish is None and not calls:
             raise Unavailable(f"{self.name}: the answer broke off")
-        return self._turn(THINKING.sub("", text).strip(), calls, finish)
+        turn = self._turn(THINKING.sub("", text).strip(), calls, finish)
+        turn.usage = (int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0))
+        return turn
 
     @staticmethod
     def _turn(text: str, calls: list[dict], finish: str | None) -> Turn:
@@ -90,7 +95,8 @@ class OpenAICompatible:
             call.setdefault("id", f"call_{i}")
             call.setdefault("type", "function")
             call["function"].setdefault("arguments", "{}")
-        return Turn(text=text, calls=[ToolCall(c["id"], c["function"].get("name", "")) for c in calls],
+        return Turn(text=text, calls=[ToolCall(c["id"], c["function"].get("name", ""), c["function"]["arguments"] or "{}")
+                                       for c in calls],
                     refused=finish == "content_filter",
                     raw={"role": "assistant", "content": text or None, "tool_calls": calls} if calls else None)
 
@@ -223,12 +229,14 @@ def _seconds(header: str | None, message: str) -> float | None:
 
 class Gemini(OpenAICompatible):
     name, label = "gemini", "Google Gemini"
+    work_chars = 200_000
     options = {"reasoning_effort": "low"}
 
 
 class Groq(OpenAICompatible):
     name, label = "groq", "Groq"
     context_chars = 12_000   # the free plan allows about 8,000 tokens a minute, question and answer together
+    work_chars = 8_000       # the descriptions of the tools need their share of it
     options = {"reasoning_effort": "low"}
     limits = {"max_completion_tokens": 2048}
 
@@ -236,6 +244,7 @@ class Groq(OpenAICompatible):
 class Ollama(OpenAICompatible):
     name, label = "ollama", "Ollama (this computer)"
     context_chars = 8_000    # small models on a laptop; see OLLAMA_CONTEXT_LENGTH in docs/AI_SETUP.md
+    work_chars = 8_000
     options = {"reasoning_effort": "none"}
     limits = {"max_tokens": 1024}
     json_schema = False
