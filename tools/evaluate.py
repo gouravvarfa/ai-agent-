@@ -55,7 +55,7 @@ def main() -> int:
     if "retrieval" in args.what:
         store = Store(settings.engineering_dir)
         index = CodeIndex(settings.engineering_dir / "index")
-        result["retrieval"] = ev.run_retrieval(store, index, {p["id"]: (p["repo_url"], "") for p in first_projects(settings.github_repo)})
+        result["retrieval"] = ev.run_retrieval(store, index, {p["id"]: (p["repo_url"], "") for p in first_projects(settings.github_repo) if p["id"] in ("scanner", "sahi")})
         index.close()
     tasks = ev.run_tasks(gateway, [t for t in data["tasks"] if not only or t["id"] in only], args.repeat, args.reviews) if "tasks" in args.what else []
     chat = ev.run_chat(gateway, data["chat"] * args.repeat, settings.github_repo, pause=args.pause) if "chat" in args.what else []

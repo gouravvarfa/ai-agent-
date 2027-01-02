@@ -2,11 +2,13 @@
 import atexit
 import functools
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -15,13 +17,15 @@ import pytest
 from pa import registry as agents
 from pa.auth import Identity
 from pa.config import Settings
-from pa.db import open_database
+from pa.db import database_url, make_engine, open_database
 from pa.engineering.github import GitHub
 from pa.engineering.runner import Runner, make_runner
 from pa.engineering.service import Engineering
 from pa.llm.gateway import Gateway, Route
 from pa.llm.types import ToolCall, Turn
 from pa.models import AccessRole, Project, User
+
+POSTGRES = os.environ.get("TEST_DATABASE_URL", "")   # an empty database only for tests: everything in it is deleted
 
 FILES = {
     "README.md": "# Demo\n",
@@ -108,7 +112,15 @@ class Kit:
         self.tmp, self.repo = tmp, make_repo(tmp / "ceo" / "demo")
         self.ai = Script(*answers)
         self.settings = Settings(database_url=f"sqlite:///{(tmp / 'db.sqlite3').as_posix()}", engineering_dir=tmp / "eng", engineering_runner=runner)
-        shutil.copyfile(migrated(), tmp / "db.sqlite3")
+        if POSTGRES:   # the same tests on the other database (see .github/workflows/tests.yml)
+            self.settings = replace(self.settings, database_url=POSTGRES)
+            engine = make_engine(database_url(self.settings))
+            with engine.begin() as connection:
+                connection.exec_driver_sql("DROP SCHEMA public CASCADE")
+                connection.exec_driver_sql("CREATE SCHEMA public")
+            engine.dispose()
+        else:
+            shutil.copyfile(migrated(), tmp / "db.sqlite3")
         self.db = open_database(self.settings)
         with self.db.begin() as s:
             agents.sync(s, "Owner")

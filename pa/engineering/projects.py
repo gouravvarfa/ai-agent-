@@ -154,10 +154,11 @@ class NewProject(ProjectIn):
 FIELDS = tuple(ProjectIn.model_fields)
 
 
-def first_projects(scanner_repo: str) -> list[dict]:
-    """The two projects the registry starts with. Everything here was read from their repositories; what isn't known
+def first_projects(scanner_repo: str, online: bool = False) -> list[dict]:
+    """The projects the registry starts with. Online other people use the chat login too: there it may give tasks, and only
+    the office login decides. Everything here was read from their repositories; what isn't known
     (folders on this computer, tokens) stays empty and is filled in on the Engineering page."""
-    return [
+    projects = [
         {"id": "scanner", "name": "A Group Scanner", "type": "stock scanner",
          "description": "Stock scanner: FastAPI backend with Angel One live data (on Render), React website (on Vercel).",
          "aliases": ["scanner", "stock scanner", "stockscanner", "a group"],
@@ -189,7 +190,17 @@ def first_projects(scanner_repo: str) -> list[dict]:
               "commands": {"test": ["npm", "test"], "build": ["npm", "run", "build"]}}],
          "deployments": [{"name": "production", "adapter": "github_actions", "workflow": "deploy.yml", "ref": "main",
                           "inputs": {"reason": "Approved in the Agent Office"}}]},
+        {"id": "office", "name": "Agent Office", "type": "web application",
+         "description": "This app itself: the office, the chat and the Engineering page. A merge into main deploys it to Render and Vercel by itself.",
+         "aliases": ["office", "agent office", "office app"],
+         "repo_url": "https://github.com/gouravvarfa/ai-agent-", "credential_env": "GITHUB_TOKEN_OFFICE",
+         "backend": "Python, FastAPI", "frontend": "HTML, CSS, JavaScript without a framework", "database": "SQLAlchemy, Alembic (SQLite / PostgreSQL)",
+         "components": [   # not "slim": the tests need Git
+             {"name": "app", "dir": ".", "language": "python", "image": "python:3.13", "manifests": ["requirements.txt", "requirements-dev.txt"],
+              "install": [["pip", "install", "-r", "requirements-dev.txt"]],
+              "commands": {"test": ["python", "-m", "pytest", "-q"], "build": ["python", "-m", "compileall", "-q", "pa", "tools", "migrations"]}}]},
     ]
+    return [{**p, "access": {"office": "manage", "chat": "run"}} for p in projects] if online else projects
 
 
 class Projects:

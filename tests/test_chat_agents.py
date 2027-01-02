@@ -62,7 +62,7 @@ def make(answer=lambda system, talk: "All **good**."):
     return app, provider
 
 
-def until(check, seconds=5):
+def until(check, seconds=30):   # only a limit: a busy computer needs longer
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         found = check()

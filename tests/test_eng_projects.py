@@ -39,7 +39,7 @@ def test_the_two_projects_are_known_and_told_apart(kit):  # noqa: F811
     p.change(who, "scanner", {"name": "Renamed", "status": "disabled"})
     p.remove(who, "sahi")
     p.seed(first_projects("me/stockscanner"))   # the next start of the app changes nothing
-    assert p.get("scanner").name == "Renamed" and [x.id for x in p.all("chat")] == ["demo", "scanner"]
+    assert p.get("scanner").name == "Renamed" and [x.id for x in p.all("chat")] == ["demo", "scanner", "office"]
     with pytest.raises(EngineeringError, match="switched off"):
         p.get("scanner", usable=True)
 
@@ -98,7 +98,7 @@ def test_the_web_addresses_need_a_login_and_follow_the_rights(tmp_path):
         for path in ("status", "projects", "tasks", "deployments", "audit"):
             assert c.get(f"/api/eng/{path}").status_code == 401, path
         log_in(c, CHAT_PW)
-        assert [p["id"] for p in c.get("/api/eng/projects").json()] == ["scanner", "sahi"]
+        assert [p["id"] for p in c.get("/api/eng/projects").json()] == ["scanner", "sahi", "office"]
         new = {"id": "third", "name": "Third", "access": {"office": "manage", "chat": "view"}}
         assert c.post("/api/eng/projects", json=new).json()["my_level"] == "view"
         assert c.post("/api/eng/projects", json=new).status_code == 409
@@ -308,6 +308,16 @@ def test_ssh_checks_the_server_s_key_and_never_runs_twice(tmp_path, monkeypatch)
     for bad in ({"host": "-oProxyCommand=x"}, {"user": "a b"}, {"key_env": "HOME"}, {"host_key": "x\ny"}):
         with pytest.raises(ValueError):
             check_target({**target, **bad})
+
+
+def test_online_the_chat_login_gives_tasks_and_only_the_office_decides(kit):  # noqa: F811
+    k = kit()
+    k.eng.projects.seed(first_projects("me/scanner", online=True))
+    for p in ("scanner", "sahi", "office"):
+        k.eng.projects.get(p, "chat", "run"), k.eng.projects.get(p, "office", "manage")
+        with pytest.raises(EngineeringError, match="needed: approve"):
+            k.eng.projects.get(p, "chat", "approve")
+    assert k.eng.projects.find("office app", "chat").id == "office"
 
 
 def test_the_first_projects_are_valid_and_hold_no_secret(kit):  # noqa: F811

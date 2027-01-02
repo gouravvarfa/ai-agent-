@@ -154,7 +154,7 @@ def create_app(settings: Settings | None = None, office: Office | None = None, v
     app.state.engineering = engineering
     if engineering:
         engineering.chat, engineering.office = chat_service, office
-        engineering.projects.seed(first_projects(settings.github_repo))
+        engineering.projects.seed(first_projects(settings.github_repo, settings.on_render))
         # only Isha gets these tools, and with the rights of the chat's login
         responder.toolbox = lambda agent_id, conversation_id, message_id, text: Toolbox(
             engineering, auth.local_identity("chat"), conversation_id, message_id, text) if agent_id == "developer" else None

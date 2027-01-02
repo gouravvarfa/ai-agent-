@@ -31,5 +31,15 @@ services:
         value: claude-opus-5-5
       - key: CLAUDE_EFFORT
         value: low
+      - key: DATABASE_URL   # PostgreSQL, e.g. Neon. Without it chats and tasks are lost at every restart
+        sync: false
+      - key: ENGINEERING_ENABLED   # 1: Isha works on code online
+        sync: false
+      - key: GITHUB_TOKEN_OFFICE   # only for this repository; the other two are optional
+        sync: false
+      - key: GITHUB_TOKEN_SCANNER
+        sync: false
+      - key: GITHUB_TOKEN_SAHI
+        sync: false
       - key: OWNER_NAME
         value: Yogesh Septa

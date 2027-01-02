@@ -7,7 +7,7 @@ What she can't do, because the app has no way to do it: merge, push to the main 
 ## Quick start on the laptop
 
 1. Decide where tests run: install Docker Desktop (recommended), or put `ENGINEERING_RUNNER=local` in `.env` (see [Where tests run](#where-tests-run)).
-2. Start the app and open `/engineering` → *Projects*. A Group Scanner and SAHI Trading App are already there.
+2. Start the app and open `/engineering` → *Projects*. A Group Scanner, SAHI Trading App and this app itself are already there.
 3. Open a project, choose *Edit*, and fill in the folder on this computer and/or connect GitHub. One of them is enough for reading code.
 4. Press *Check now*. Every line it shows is the result of really trying it.
 5. In `/chat`, write to Isha: *"In the scanner, where is the RSI threshold set?"*
@@ -169,7 +169,7 @@ It searches by words and names. On 32 questions about the two real projects (`ev
 
 ## GitHub
 
-The scanner and SAHI belong to two different GitHub accounts, so they need two tokens.
+The scanner and SAHI belong to two different GitHub accounts, so they need two tokens. This app (*Agent Office*) has a third one, so that each token reaches only one repository.
 
 1. Sign in to GitHub **as the owner of the repository** → *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*. A fine-grained token only reaches repositories of the account it is made for.
 2. *Repository access*: only this one repository. Set an expiry date.
@@ -189,6 +189,7 @@ The scanner and SAHI belong to two different GitHub accounts, so they need two t
    ```
    GITHUB_TOKEN_SCANNER=...
    GITHUB_TOKEN_SAHI=...
+   GITHUB_TOKEN_OFFICE=...
    ```
 
 5. Press *Check now* on the project's page. It should say "branches can be pushed".
@@ -304,7 +305,13 @@ Render and Vercel deploy the scanner by themselves after a merge, so no target i
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, ... | | The AI, see [AI_SETUP.md](AI_SETUP.md) |
 | `LLM_AGENT_ROUTES` | | e.g. `developer=claude`, to have another AI work on code first. `tester`, `reviewer`, `security` and `docs` can have their own; otherwise they use hers |
 
-**Render's free plan** has no Docker and loses its files at every restart, so this agent belongs on the laptop or on a server of your own with Docker and a lasting disk.
+**On Render** set `ENGINEERING_ENABLED=1`, the GitHub tokens and `DATABASE_URL` (PostgreSQL, e.g. Neon; otherwise chats and tasks are lost at every restart). There the chat login may give tasks, and only the office login approves. The free plan has limits:
+
+- There is no Docker, so she can't run tests. The checks on the pull request have to do that.
+- Her copies are lost at a restart. A change that wasn't approved by then may have to be made again.
+- It falls asleep when nobody uses it. A task that was interrupted goes on after it wakes up.
+
+The laptop, or a server of your own with Docker and a lasting disk, has none of these limits.
 
 ## Security
 
