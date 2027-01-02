@@ -28,7 +28,9 @@ jobs:
       - name: The pages' scripts can be read
         run: for f in pa/static/*.js; do node --check "$f" || exit 1; done
       - name: Tests
-        run: python -m pytest -q
+        run: |
+          set -o pipefail
+          python -m pytest -q | tee result.txt || { grep -E "^(FAILED|ERROR|E  )" result.txt | head -9 | sed "s/^/::error::/"; exit 1; }
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 15
